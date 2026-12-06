@@ -1,0 +1,11 @@
+[package]
+name = "wasmbridge-proto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "wasmbridge: the protocol between host and page (no_std + alloc, no I/O); skeleton"
+publish = false # stays until ROADMAP.md D1 (the name) is decided
+
+[lints]
+workspace = true

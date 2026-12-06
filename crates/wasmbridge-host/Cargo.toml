@@ -1,0 +1,11 @@
+[package]
+name = "wasmbridge-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "wasmbridge: the native loopback host that grants capabilities; skeleton"
+publish = false # stays until ROADMAP.md D1 (the name) is decided
+
+[lints]
+workspace = true

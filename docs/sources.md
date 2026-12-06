@@ -1,0 +1,65 @@
+# Sources
+
+Read 2026-12-06. No specification text is held in this repository. Labels:
+
+- **primarysource**: read as document text through the `rfc_*` tools.
+- **web-read**: fetched with a tool that converts the page and answers a question about it with a small model. It is
+  **a summary, not the raw text**: re-read the page before a row depends on exact wording.
+- **unverified**: not read.
+
+## Protocols
+
+RFCs: [rfc-map.md](rfc-map.md) (primarysource).
+
+| Source | Label | Used for |
+|---|---|---|
+| <https://websockets.spec.whatwg.org/> | web-read | what a page can set in the handshake; credentials mode; `bufferedAmount` |
+
+## Browser security
+
+| Source | Label | Used for |
+|---|---|---|
+| <https://wicg.github.io/local-network-access/> (Draft Community Group Report, dated 2026-08-07) | web-read | address spaces, permissions, WebSockets |
+| <https://developer.chrome.com/blog/local-network-access> | web-read | the first rollout (Chrome 138, 142); Private Network Access put on hold |
+| <https://developer.chrome.com/release-notes/147> | web-read | the restrictions extended to WebSockets |
+| <https://groups.google.com/a/chromium.org/g/Blink-dev/c/O6GMKt44Ups> | web-read | the intent to ship, enterprise policies |
+| <https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access> | web-read | mixed-content exemption for loopback `ws://`; loopback pages |
+| <https://www.w3.org/TR/secure-contexts/> | web-read | loopback is potentially trustworthy |
+| <https://www.w3.org/TR/mixed-content/> | web-read | what is blockable |
+| <https://blog.github.com/security/application-security/dns-rebinding-attacks-explained-the-lookup-is-coming-from-inside-the-house/> | web-read, secondary | DNS rebinding and `Host` validation |
+
+Unverified: Firefox and Safari behaviour for loopback WebSockets and Local Network Access; Content Security Policy
+`connect-src` interplay.
+
+## WebAssembly and WASI
+
+| Source | Label | Used for |
+|---|---|---|
+| <https://webassembly.github.io/spec/js-api/> (Editor's Draft 2026-12-03; first 100,000 of 202,120 characters) | web-read | imports are the way out |
+| <https://webassembly.github.io/spec/web-api/> | web-read | streaming compile needs `application/wasm` |
+| <https://wasi.dev/roadmap> | web-read | WASI 0.2 and 0.3 |
+| <https://github.com/WebAssembly/WASI/blob/main/docs/Proposals.md> | web-read | proposal phases |
+| <https://raw.githubusercontent.com/WebAssembly/WASI/main/proposals/sockets/README.md> | web-read | `wasi:sockets` and its permission model |
+| <https://component-model.bytecodealliance.org/design/why-component-model.html> | web-read | component model, WIT |
+
+Unverified: the WIT definitions of any interface; whether any browser runs components natively.
+
+## Prior art (documentation only; no third-party code read or copied)
+
+| Source | Label |
+|---|---|
+| <https://github.com/microsoft/vscode-wasm> (top-level listing; READMEs of `wasm-wasi-core`, `sync-api-common`, `wasm-component-model`) | web-read |
+| <https://code.visualstudio.com/blogs/2023/06/05/vscode-wasm-wasi> | web-read |
+| <https://code.visualstudio.com/blogs/2024/05/08/wasm> | web-read |
+| <https://code.visualstudio.com/api/advanced-topics/extension-host> | web-read |
+| <https://github.com/novnc/websockify> (README) | web-read |
+| <https://github.com/jpillora/chisel> (README) | web-read |
+| <https://wicg.github.io/direct-sockets/> | web-read |
+| <https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging> | web-read |
+| first-party: `rdpkit` `tools/rdpconnect/src/view/http.rs` (loopback viewer with a run token and `Host` and `Origin` checks) | search of its doc comments only |
+
+## Names
+
+crates.io API on 2026-12-06: `wasmbridge`, `wasmbridge-proto`, `wasmbridge-host`, `wasmbridge-client` answered 404;
+`wasm-bridge` (hyphenated) answered **200, taken**, a close neighbour. PyPI and npm answered 404 for `wasmbridge`.
+Trademarks not checked.

@@ -1,0 +1,15 @@
+# RFC spine
+
+Checked through the `primarysource` `rfc_*` tools on 2026-12-06.
+
+| RFC | Title | Status | Read | Use here |
+|---|---|---|---|---|
+| 6455 | The WebSocket Protocol | Proposed Standard, current; updated by 7936, 8307, 8441 | outline; 1.6, 1.9, 4.2, 5.2 to 5.5, 10.1, 10.2, 10.4, 10.5 | the transport |
+| 6454 | The Web Origin Concept | Proposed Standard, current | 7.3 | the `Origin` field |
+| 8441 | Bootstrapping WebSockets with HTTP/2 | Proposed Standard, current; updates 6455 | 5 | not used: loopback HTTP/1.1 |
+| 9220 | Bootstrapping WebSockets with HTTP/3 | Proposed Standard, current | abstract and outline only (`rfc_info` and the section 3 read returned tool errors) | not used |
+| 7692 | Compression Extensions for WebSocket | Proposed Standard, current | `rfc_info` only | not negotiated |
+
+Not read: RFC 6455 4.1, 5.1, 7 and 10.7, and its three verified errata (`rfc_errata` failed with an import error);
+RFC 7936 and 8307; RFC 4648 (base64, cited by 6455). RFC 6455 cites RFC 2616 for HTTP, which is obsolete;
+`D:\code\httpkit\docs\rfc-map.md` records the successors, not re-checked here.
