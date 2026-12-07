@@ -1,11 +1,12 @@
 //! `fs.read` version 1: read-only access to one directory named on the command line.
 //!
-//! No parameters. Two requests, both with a path as [`crate::safepath`] takes it:
+//! No parameters. Three requests, each with a path as [`crate::safepath`] takes it:
 //!
 //! | Method | Payload | Answer |
 //! | --- | --- | --- |
 //! | [`LIST`] | `u32` first entry, path | `u32` next first entry (0: done), then per entry `u8` kind (0 file, 1 directory), `u64` size, `str16` name |
 //! | [`READ`] | `u64` offset, `u32` length, path | at most `MAX_DATA` octets; fewer at the end of the file |
+//! | [`STAT`] | path | `u8` kind (0 file, 1 directory), `u64` size |
 //!
 //! Links are neither listed nor followed.
 
@@ -21,6 +22,8 @@ use crate::safepath::{self, Refused};
 pub const LIST: u16 = 1;
 /// Method: read part of a file.
 pub const READ: u16 = 2;
+/// Method: the kind and size of one path.
+pub const STAT: u16 = 3;
 /// The most entries of a directory that are looked at.
 const MAX_ENTRIES: usize = 10_000;
 
@@ -142,6 +145,17 @@ impl Share {
             .map_err(|_| failed())?;
         Ok(out)
     }
+
+    fn stat(&self, path: &[u8]) -> Result<Vec<u8>, Fault> {
+        let meta = self.resolve(path)?.metadata().map_err(|_| failed())?;
+        // What is neither, a listing does not show either.
+        if !meta.is_dir() && !meta.is_file() {
+            return Err(Fault::new(Code::NotFound, "no such file"));
+        }
+        let mut out = std::vec![u8::from(meta.is_dir())];
+        out.extend_from_slice(&meta.len().to_le_bytes());
+        Ok(out)
+    }
 }
 
 impl Channel for Share {
@@ -149,6 +163,7 @@ impl Channel for Share {
         match method {
             LIST => self.list(payload),
             READ => self.read(payload),
+            STAT => self.stat(payload),
             _ => Err(Fault::new(Code::Unsupported, "no such method")),
         }
     }

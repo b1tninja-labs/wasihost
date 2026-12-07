@@ -1,8 +1,9 @@
 # Rebinding the system interface: what vscode-wasm does and what we could do
 
 2026-12-06. Source code was read as raw files at the commits listed under [Sources](#sources), to understand it; none is
-copied. Statements marked **unverified** were not checked. The recommendation at the end is a **proposal**: nothing here
-is implemented, and the owner has not accepted it (`ROADMAP.md`, D9).
+copied. Statements marked **unverified** were not checked. The research and the recommendation were written before any
+of it existed; later the same day the smallest proof was built ([What was built](#what-was-built)). Whether it is kept
+and widened is still open (`ROADMAP.md`, D9).
 
 ## The idea
 
@@ -227,6 +228,39 @@ the environment pair and `proc_exit`. Any other preview1 import gets a stub retu
   worker.
 - **Toolchain for the proof:** `rustup target add wasm32-wasip1`, which was not done, and a JavaScript runtime for an
   automated test (Node, present here), which would be the project's first non-Rust test requirement (D12).
+
+## What was built
+
+2026-12-06. `crates/wasihost-p1-guest` is an ordinary `std` program with no dependencies.
+`crates/wasihost/js/preview1.js` supplies its imports; `crates/wasihost/examples/p1_demo` is the host and page.
+
+It differs from point 4 of the recommendation: **the descriptor table and errno mapping are JavaScript, not a Rust
+kernel**, because exporting functions from a Rust module needs `#[unsafe(no_mangle)]`, which the lint table forbids
+(`ROADMAP.md`, D5). So there is a second, small codec, and no `cargo test` for the shim.
+
+The release build declares these 18 imports of `wasi_snapshot_preview1` (and no other import):
+
+| Import | Here |
+|---|---|
+| `args_sizes_get`, `args_get`, `environ_sizes_get`, `environ_get`, `clock_time_get`, `proc_exit` | implemented in the page |
+| `fd_write` | implemented: standard output and error only; anything else `badf` |
+| `fd_prestat_get`, `fd_prestat_dir_name`, `fd_fdstat_get`, `fd_filestat_get`, `fd_close` | implemented over the descriptor table |
+| `path_open`, `path_filestat_get`, `fd_read` | implemented: they wait for `fs.read` (stat and read) |
+| `path_create_directory`, `path_rename`, `path_unlink_file` | stubbed: `rofs` |
+
+None is missing. `random_get` is also implemented though this program does not ask for it. Every other preview1 function
+a program declares is stubbed: `rofs` for those that would change the directory, `nosys` for the rest, so seeking,
+listing a directory (`fd_readdir`) and sleeping (`poll_oneoff`) do not work yet.
+
+What the program sees: a missing file `NotFound`; `..` `InvalidInput`; a link or junction `PermissionDenied`; every
+write `ReadOnlyFilesystem`; a path under no preopened directory fails in its own libc without reaching the shim. File
+times are reported as 0.
+
+One finding: the guest's libc passes `path_open` only the rights the directory says it passes on. With `fd_write` left
+out, `OpenOptions::new().write(true)` succeeded as a read-only open. The shim therefore names it, and refuses.
+
+Run on Windows in a Chromium-based pane (Chrome 156) and under Node 25.9.0, both with JSPI. Firefox and Safari were not
+tried.
 
 ## Sources
 

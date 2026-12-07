@@ -65,9 +65,13 @@ closes the channel, what it had sent is written to the socket first.
 | --- | --- | --- |
 | 1, list | `u32` first entry, path | `u32` next first entry (0: done), then per entry `u8` kind (0 file, 1 directory), `u64` size, `str16` name |
 | 2, read | `u64` offset, `u32` length, path | at most 32 KiB; fewer at the end of the file |
+| 3, stat | path (empty: the directory itself) | `u8` kind (0 file, 1 directory), `u64` size |
 
 ## The module and the page
 
 `crates/wasihost/js/wasihost.js`, served as `wasihost.js`, defines `window.wasihost.start`. The module it loads imports
 nothing and exports `memory` and the `wh_*` functions listed at the top of that file. The consuming app writes those
 exports; `wasihost-client` is the state machine behind them.
+
+`crates/wasihost/js/preview1.js` is a second, separate client: it speaks the part of this protocol that `fs.read`
+needs, in JavaScript, for a `wasm32-wasip1` program ([rebinding.md](rebinding.md), "What was built").

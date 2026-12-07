@@ -3,5 +3,5 @@
 mod fsread;
 mod tcp;
 
-pub use fsread::{FsRead, LIST, READ};
+pub use fsread::{FsRead, LIST, READ, STAT};
 pub use tcp::TcpConnect;

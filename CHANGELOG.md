@@ -7,3 +7,5 @@
 - First implementation, moved in from `rdpkit` and renamed: HTTP and WebSocket host, the `Capability` trait,
   `tcp.connect`, read-only `fs.read`, the protocol, the client state machine, the page glue. `docs/protocol.md`.
 - Research on rebinding system imports (`docs/rebinding.md`) and a proposed preview1 front end (M8, not accepted).
+- `fs.read` answers a stat request (method 3).
+- Proof of the preview1 front end: `js/preview1.js`, the example `p1_demo` and the guest `wasihost-p1-guest`.

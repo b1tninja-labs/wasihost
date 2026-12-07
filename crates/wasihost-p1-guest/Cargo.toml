@@ -1,0 +1,13 @@
+[package]
+name = "wasihost-p1-guest"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "wasihost: an ordinary std program, run in a page as wasm32-wasip1"
+publish = false
+
+# No dependencies, and nothing of wasihost: the point is that the program does not know where it runs.
+
+[lints]
+workspace = true

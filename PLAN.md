@@ -48,6 +48,9 @@ unmodified `std` program would then read a granted directory.
         |  the same protocol, the same WebSocket
     wasihost: the same grants, checked again
 
+The smallest proof of this was built on 2026-12-06, with the descriptor table in JavaScript rather than Rust
+([docs/rebinding.md](docs/rebinding.md), "What was built").
+
 It is a second client of the capability protocol, not a replacement: preview1 cannot open a connection, and a blocking
 command has no event loop, so `rdpkit` stays on the protocol client. The shim protects nothing; the host does.
 

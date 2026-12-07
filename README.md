@@ -54,10 +54,29 @@ client (bounded heads, frames, messages, channels, connections and windows), and
 a local process that rearranges a shared directory while it is being read. There is no TLS between browser and host;
 the octets do not leave the machine. An application that needs secrecy from the host must encrypt inside the module.
 
-Tried in one Chromium-based browser pane, before the move and rename; no other browser, and no browser since.
+The `wasihost.js` glue was tried in one Chromium-based browser pane, before the move and rename, and not since.
 
-**Proposed, not accepted:** also run an unmodified `wasm32-wasip1` program by supplying its system imports from the
-page ([docs/rebinding.md](docs/rebinding.md)).
+## An unmodified `std` program in the page (a proof)
+
+A `wasm32-wasip1` command can run in a page that supplies its system imports and reads one granted directory through
+the host ([docs/rebinding.md](docs/rebinding.md)). It needs JavaScript Promise Integration; the page says so where it
+is missing. Files are read-only and there are no sockets. In PowerShell, from this directory:
+
+```powershell
+rustup target list --installed   # wasm32-wasip1 must be listed
+cargo build -p wasihost-p1-guest --target wasm32-wasip1 --release
+$d = "$env:TEMP\wasihost-p1"
+New-Item -ItemType Directory -Force "$d\share", "$d\outside" | Out-Null
+Set-Content "$d\share\hello.txt" "hello from the granted directory"
+Set-Content "$d\outside\secret.txt" "not yours"
+if (-not (Test-Path "$d\share\out")) { New-Item -ItemType Junction -Path "$d\share\out" -Target "$d\outside" | Out-Null }
+$b = [byte[]]::new(16); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+$env:WASIHOST_TOKEN = -join ($b | ForEach-Object { $_.ToString('x2') })
+cargo run -p wasihost --example p1_demo -- target\wasm32-wasip1\release\wasihost-p1-guest.wasm "$d\share"
+```
+
+Open the address it prints. With Node, a manual check against the running host:
+`node crates\wasihost\examples\p1_demo\check.mjs <that address>`.
 
 Read [PLAN.md](PLAN.md), [ROADMAP.md](ROADMAP.md), [docs/research.md](docs/research.md) (what already exists, and when
 to use that instead) and [docs/sources.md](docs/sources.md).

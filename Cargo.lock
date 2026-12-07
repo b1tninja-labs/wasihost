@@ -18,5 +18,9 @@ dependencies = [
 ]
 
 [[package]]
+name = "wasihost-p1-guest"
+version = "0.1.0"
+
+[[package]]
 name = "wasihost-proto"
 version = "0.1.0"

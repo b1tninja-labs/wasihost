@@ -6,7 +6,7 @@ use std::path::Path;
 
 use common::{Client, Dir, host};
 use wasihost::proto::{Code, MAX_CHANNELS, MAX_DATA, Message};
-use wasihost::{FsRead, LIST, READ};
+use wasihost::{FsRead, LIST, READ, STAT};
 
 fn list(path: &str) -> Vec<u8> {
     let mut p = 0u32.to_le_bytes().to_vec();
@@ -109,6 +109,63 @@ fn fs_confine() {
         std::fs::read(share.join("big")).unwrap().len(),
         MAX_DATA + 5
     );
+}
+
+#[test]
+fn fs_stat() {
+    let dir = Dir::new("stat");
+    let share = dir.0.join("share");
+    let outside = dir.0.join("outside");
+    std::fs::create_dir_all(share.join("sub")).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("secret.txt"), "not yours").unwrap();
+    std::fs::write(share.join("sub").join("a.txt"), "0123456789").unwrap();
+    link_dir(&outside, &share.join("out"));
+    let running = host()
+        .capability(FsRead::new("docs", &share).unwrap())
+        .start(0)
+        .unwrap();
+    let mut c = Client::greeted(&running);
+    assert!(matches!(c.open(1, "fs.read", b""), Message::Opened { .. }));
+
+    let answer = |kind: u8, size: u64| {
+        let mut a = vec![kind];
+        a.extend_from_slice(&size.to_le_bytes());
+        a
+    };
+    assert_eq!(c.request(STAT, b"sub/a.txt").unwrap(), answer(0, 10));
+    for directory in ["", "sub"] {
+        let got = c.request(STAT, directory.as_bytes()).unwrap();
+        assert_eq!((got.len(), got[0]), (9, 1), "{directory:?}");
+    }
+
+    // The refusals of reading, spelled the same.
+    for path in [
+        "..",
+        "../outside/secret.txt",
+        "sub/../../outside/secret.txt",
+        "..\\outside",
+        "/etc",
+        "C:/x",
+        "sub/a.txt:stream",
+        "NUL",
+        "sub/",
+    ] {
+        assert_eq!(
+            c.request(STAT, path.as_bytes()),
+            Err(Code::BadRequest),
+            "{path}"
+        );
+    }
+    for path in ["out", "out/secret.txt"] {
+        assert_eq!(
+            c.request(STAT, path.as_bytes()),
+            Err(Code::NotGranted),
+            "{path}"
+        );
+    }
+    assert_eq!(c.request(STAT, b"nope"), Err(Code::NotFound));
+    assert_eq!(c.request(STAT, &[0xFF]), Err(Code::BadRequest));
 }
 
 #[test]

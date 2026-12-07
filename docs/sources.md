@@ -69,6 +69,22 @@ Unverified: the WIT definitions of any interface; whether any browser runs compo
 [rebinding.md](rebinding.md) lists its own sources with commits; several third-party source files were read there as raw
 text, to understand them, and nothing was copied.
 
+## The preview1 shim
+
+`crates/wasihost/js/preview1.js` was written from these, read 2026-12-06 as raw text from
+<https://github.com/WebAssembly/WASI> at commit `fae981bae14809d91f9bc2d63852d461f331d161` (branch `wasi-0.1`):
+
+| File | Used for |
+|---|---|
+| `preview1/witx/wasi_snapshot_preview1.witx` | the functions and their parameters and results |
+| `preview1/witx/typenames.witx` (comment lines skipped) | `errno`, `rights`, `oflags`, `filetype`, `clockid`, `preopentype` values, by position |
+| `preview1/docs.md` (the size and offset lines of `fdstat`, `filestat`, `prestat`, `prestat_dir`, `iovec`, `errno`) | memory layouts |
+| `tools/witx/src/abi.rs` (`Abi::validate` and the start of `wasm_signature`) | how a signature becomes core wasm values |
+
+Not read there: the rest of the lowering (that a string or list is a pointer and a length, and that results after the
+errno are written through trailing pointers, was checked only by running the program). The JavaScript Promise
+Integration API names are from the pages listed in [rebinding.md](rebinding.md), and were run, not re-read.
+
 ## Names
 
 crates.io API on 2026-12-06: `wasihost`, `wasihost-proto` and `wasihost-client` answered 404. PyPI and npm answered 404
