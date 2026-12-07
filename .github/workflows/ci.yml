@@ -32,4 +32,4 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-      - run: cargo build -p wasmbridge-proto -p wasmbridge-client --target wasm32-unknown-unknown
+      - run: cargo build -p wasihost-proto -p wasihost-client --target wasm32-unknown-unknown

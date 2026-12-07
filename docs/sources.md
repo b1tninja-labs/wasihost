@@ -44,7 +44,7 @@ Unverified: Firefox and Safari behaviour for loopback WebSockets and Local Netwo
 
 Unverified: the WIT definitions of any interface; whether any browser runs components natively.
 
-## Prior art (documentation only; no third-party code read or copied)
+## Prior art (the first pass: documentation only)
 
 | Source | Label |
 |---|---|
@@ -58,8 +58,12 @@ Unverified: the WIT definitions of any interface; whether any browser runs compo
 | <https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging> | web-read |
 | first-party: `rdpkit` `tools/rdpconnect/src/view/http.rs` (loopback viewer with a run token and `Host` and `Origin` checks) | search of its doc comments only |
 
+## Rebinding
+
+[rebinding.md](rebinding.md) lists its own sources with commits; several third-party source files were read there as raw
+text, to understand them, and nothing was copied.
+
 ## Names
 
-crates.io API on 2026-12-06: `wasmbridge`, `wasmbridge-proto`, `wasmbridge-host`, `wasmbridge-client` answered 404;
-`wasm-bridge` (hyphenated) answered **200, taken**, a close neighbour. PyPI and npm answered 404 for `wasmbridge`.
-Trademarks not checked.
+crates.io API on 2026-12-06: `wasihost`, `wasihost-proto` and `wasihost-client` answered 404. PyPI and npm answered 404
+for `wasihost`. Trademarks, including any in "WASI", not checked.

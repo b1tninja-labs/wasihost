@@ -48,7 +48,7 @@ fn roadmap_rows_match_the_tests() {
     }
     assert!(!named.is_empty(), "no rows were read");
 
-    for krate in ["wasmbridge-proto", "wasmbridge-host", "wasmbridge-client"] {
+    for krate in ["wasihost-proto", "wasihost", "wasihost-client"] {
         let path = format!("crates/{krate}/tests/roadmap_stubs.rs");
         for name in read(&path)
             .lines()

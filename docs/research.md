@@ -55,9 +55,11 @@
 - Files map onto the VS Code workspace file system and stdio onto a terminal; the guest sees what the host mapped.
 - The published extension implements WASI preview 1; the repository also has preview2 and component-model packages.
 
+The rebinding technique itself is studied in [rebinding.md](rebinding.md).
+
 What carries over: a versioned host API that apps depend on, and a guest that sees only what the host mapped. What does
 not: that host is JavaScript inside the editor, with the editor's APIs; it does not give a page in an ordinary browser
-anything the browser lacks. `wasmbridge`'s host is a separate native process. No code is copied.
+anything the browser lacks. `wasihost`'s host is a separate native process. No code is copied.
 
 ## What already exists
 

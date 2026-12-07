@@ -101,3 +101,9 @@ fn h_hostile() {
 fn h_browser() {
     panic!("h.browser is not implemented");
 }
+
+#[test]
+#[ignore = "not implemented: ROADMAP.md row fs.stat"]
+fn fs_stat() {
+    panic!("fs.stat is not implemented");
+}

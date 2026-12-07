@@ -1,10 +1,10 @@
 [package]
-name = "wasmbridge-host"
+name = "wasihost-client"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "wasmbridge: the native loopback host that grants capabilities; skeleton"
+description = "wasihost: the client a WebAssembly app bolts on (no_std + alloc); skeleton"
 publish = false # stays until ROADMAP.md D1 (the name) is decided
 
 [lints]

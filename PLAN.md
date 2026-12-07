@@ -1,7 +1,7 @@
-# wasmbridge plan
+# wasihost plan
 
-Written 2026-12-06. Working name. The owner asked for a generic bolt-on WASM bridge, treated as an "extension host"
-(similar to vscode-wasm), and perhaps its own project so that other apps benefit.
+Written 2026-12-06. The name is the owner's (`ROADMAP.md`, D1). The owner asked for a generic bolt-on WASM bridge,
+treated as an "extension host" (similar to vscode-wasm), and perhaps its own project so that other apps benefit.
 
 ## The problem
 
@@ -12,9 +12,9 @@ exceptions). So an app such as a wasm RDP client needs a native helper, and each
 ## Shape
 
     page (an origin the user allowed)
-      app.wasm + wasmbridge-client + a little JavaScript
+      app.wasm + wasihost-client + a little JavaScript
             |  one WebSocket, loopback
-      wasmbridge-host (native)
+      wasihost (native)
         admission: Host, Origin, run token
         grants: what the person starting the host allowed
         capabilities: tcp.connect (allowlist), fs.read (one directory), later more
@@ -30,10 +30,26 @@ exceptions). So an app such as a wasm RDP client needs a native helper, and each
 ## Not in scope
 
 - A WASI runtime or a component-model host. Capability names should stay mappable to WASI interfaces where one exists,
-  but nothing here claims WASI conformance.
+  but nothing here claims WASI conformance. The name does not change that. **Proposed** exception, not accepted
+  (`ROADMAP.md`, D9): the preview1 front end below, which would still claim no conformance.
 - Remote access: the host is not a gateway or a VPN, and never listens beyond loopback.
 - TLS to the target. The relayed bytes are opaque; the app does its own TLS end to end where its protocol has it.
 - Anything about a consumer's protocol.
+
+## Proposal: a preview1 front end (not accepted)
+
+[docs/rebinding.md](docs/rebinding.md) holds the research and the argument. A `wasm32-wasip1` program reaches its
+"operating system" only through imports, so the page can supply them and send the file operations to the host. An
+unmodified `std` program would then read a granted directory.
+
+    command.wasm (unmodified, wasm32-wasip1)
+        |  imports of wasi_snapshot_preview1
+    import shim: JavaScript moves bytes and waits (JSPI); a Rust kernel holds descriptors, preopens, errno
+        |  the same protocol, the same WebSocket
+    wasihost: the same grants, checked again
+
+It is a second client of the capability protocol, not a replacement: preview1 cannot open a connection, and a blocking
+command has no event loop, so `rdpkit` stays on the protocol client. The shim protects nothing; the host does.
 
 ## Threats
 
@@ -44,11 +60,13 @@ sockets.
 
 ## Where the implementation is
 
-It is not here. As of 2026-12-06 another agent is building it as `tools/wasmbridge` inside an `rdpkit` worktree (no such
-directory was visible when this scaffold was written, so nothing here was checked against it). When it lands: move the
-code into the crates, write `docs/protocol.md` for the wire format it chose, re-point `ROADMAP.md` rows at its tests, and
-mark `[ok]` only the rows whose test was broken once and failed. Where that code disagrees with this plan, decide
-explicitly and record it.
+It is not here. On 2026-12-06 it existed, uncommitted, in the `rdpkit` worktree `agent-a5716f15a25dc9d5a`, as the
+untracked tool directory beside `tools/rdpweb/`, under an earlier working name: one `no_std` crate with a `host` feature,
+a JavaScript glue file and a `DESIGN.md`. Parts of it were skimmed, none of it built or tested. Seen there: a token as
+the first path segment of the URL, the host serving the page, `tcp.connect` and `fs.read` (list and read, no stat),
+credit-based streams, and a wasm module that imports nothing. When it lands: move the code into the crates and rename it,
+write `docs/protocol.md` for its wire format, re-point `ROADMAP.md` rows at its tests, and mark `[ok]` only the rows
+whose test was broken once and failed. Where that code disagrees with this plan, decide explicitly and record it.
 
 ## Ladder
 
@@ -62,6 +80,7 @@ explicitly and record it.
 | M5 | the client side, and `rdpkit` connecting through it |
 | M6 | read-only directory (owner decision D4) |
 | M7 | hostile-input hardening and a browser run |
+| M8 | **proposal** (D9): the preview1 front end; an unmodified `std` program reads a granted file in a browser |
 
 ## Later capabilities (not rows yet)
 

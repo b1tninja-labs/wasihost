@@ -3,13 +3,13 @@
 version = 4
 
 [[package]]
-name = "wasmbridge-client"
+name = "wasihost"
 version = "0.1.0"
 
 [[package]]
-name = "wasmbridge-host"
+name = "wasihost-client"
 version = "0.1.0"
 
 [[package]]
-name = "wasmbridge-proto"
+name = "wasihost-proto"
 version = "0.1.0"
