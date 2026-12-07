@@ -4,8 +4,11 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "wasihost: the native loopback host that grants capabilities; skeleton"
+description = "wasihost: the native loopback host that grants capabilities"
 publish = false # stays until ROADMAP.md D1 (the name) is decided
+
+[dependencies]
+wasihost-proto = { version = "0.1.0", path = "../wasihost-proto" }
 
 [lints]
 workspace = true

@@ -60,13 +60,21 @@ sockets.
 
 ## Where the implementation is
 
-It is not here. On 2026-12-06 it existed, uncommitted, in the `rdpkit` worktree `agent-a5716f15a25dc9d5a`, as the
-untracked tool directory beside `tools/rdpweb/`, under an earlier working name: one `no_std` crate with a `host` feature,
-a JavaScript glue file and a `DESIGN.md`. Parts of it were skimmed, none of it built or tested. Seen there: a token as
-the first path segment of the URL, the host serving the page, `tcp.connect` and `fs.read` (list and read, no stat),
-credit-based streams, and a wasm module that imports nothing. When it lands: move the code into the crates and rename it,
-write `docs/protocol.md` for its wire format, re-point `ROADMAP.md` rows at its tests, and mark `[ok]` only the rows
-whose test was broken once and failed. Where that code disagrees with this plan, decide explicitly and record it.
+Here, since 2026-12-06. It was written as a tool in `rdpkit`, under an earlier working name, and moved into the three
+crates with its tests; `rdpkit`'s `tools/rdpweb` now depends on them by path. The design as built is in
+[DESIGN.md](DESIGN.md), the wire format in [docs/protocol.md](docs/protocol.md), the state of each obligation in
+[ROADMAP.md](ROADMAP.md).
+
+Where the code differs from this plan, none of it settled by the owner:
+
+- **Origin.** "An origin the user allowed": only the host's own origin is accepted, so the page must be served by the
+  host. A page from elsewhere cannot use it.
+- **Grants** are values the embedding program builds (from its arguments). The library reads no file and no arguments,
+  and there is no host program here.
+- **Asking.** "The client says what it wants": the hello names nothing; the answer lists everything granted.
+- **Flow control** is per stream. Responses to requests have none.
+- **Relay.** No half-close.
+- The token travels in the URL (D3), and the host serves the app's static files (D8).
 
 ## Ladder
 

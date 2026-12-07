@@ -1,0 +1,73 @@
+# Wire format, protocol version 1
+
+The project's own protocol, not a standard. The code is `crates/wasihost-proto`; where this page and that crate differ,
+the crate is what runs.
+
+## Reaching it
+
+`Host::start` listens on `127.0.0.1`. The page is `http://127.0.0.1:PORT/TOKEN/`, its WebSocket `ws://.../TOKEN/ws`,
+`TOKEN` being 32 hexadecimal digits that the embedding program chooses per run. No subprotocol and no extension is
+negotiated, and there is no magic number: the first message is `Hello`.
+
+## Messages
+
+One message per WebSocket binary message. Every message is a type octet, a channel identifier (`u32`; 0 means the
+connection) and a body. Integers are little-endian. `str8` and `str16` are a length of one or two octets and that many
+octets of UTF-8; "rest" is everything that is left.
+
+| Type | Name | From | Body |
+| --- | --- | --- | --- |
+| 1 | `Hello` | client | `u16` protocol version |
+| 2 | `Welcome` | host | `u16` version, `u8` count, per capability `str8` name, `u16` version, `u8` count, `str16` grants |
+| 3 | `Open` | client | `str8` capability, `u16` version, rest: parameters |
+| 4 | `Opened` | host | `u32` octets of `Data` the client may send |
+| 5 | `Data` | both | rest |
+| 6 | `Credit` | both | `u32` further octets of `Data` the other side may send |
+| 7 | `Request` | client | `u32` request id, `u16` method, rest |
+| 8 | `Response` | host | `u32` request id, rest |
+| 9 | `Error` | host | `u32` request id (0: the channel or connection), `u16` code, `str8` text |
+| 10 | `Cancel` | client | `u32` request id |
+| 11 | `Close` | both | empty |
+
+Decoding is strict: an unknown type, a short body, a trailing octet or a channel where none belongs is an error. A
+"rest" body carries no length of its own.
+
+Error codes: 1 protocol, 2 version, 3 unknown capability, 4 not granted, 5 bad request, 6 limit, 7 io, 8 not found,
+9 unsupported.
+
+## Rules
+
+- **Hello and welcome.** The client sends its protocol version. The host answers with the version and the capabilities
+  it was started with: name, version, grants. A version the host does not speak ends the connection with a typed error.
+- **Channels.** The client opens a channel per use of a capability, naming it and its version. Identifiers are chosen
+  by the client and only grow, so a late message for a closed channel is recognised and dropped without a handshake.
+  A message for a channel never opened ends the connection.
+- **Streams and flow control.** `Data` goes both ways. Each direction of a channel starts with a window of 256 KiB;
+  `Credit` returns it as the receiver deals with the octets. The host stops reading its source (for TCP, the socket)
+  when it has no credit, so back-pressure reaches the far end. A client that sends without credit is disconnected.
+- **Requests.** `Request` carries an identifier and a method number; `Response` or `Error` answers with the same
+  identifier. `Cancel` gives one up.
+- **Close and cancel.** `Close` ends a channel from either side. A `Close` before `Opened` cancels the open.
+- **Errors.** A code and fixed text that says nothing about the host.
+
+Bounds: 32 KiB per payload, 64 KiB per message, 16 channels per connection, 32 connections.
+
+## Capabilities
+
+**`tcp.connect` version 1.** The parameters are the target, octet for octet one of the grants. `Opened` follows the TCP
+connect; `Data` goes both ways; the end of the stream closes the channel (there is no half-close). When the client
+closes the channel, what it had sent is written to the socket first.
+
+**`fs.read` version 1.** No parameters. The one grant is a display name, never the host's path. Paths are relative and
+`/`-separated; links are neither listed nor followed.
+
+| Method | Payload | Answer |
+| --- | --- | --- |
+| 1, list | `u32` first entry, path | `u32` next first entry (0: done), then per entry `u8` kind (0 file, 1 directory), `u64` size, `str16` name |
+| 2, read | `u64` offset, `u32` length, path | at most 32 KiB; fewer at the end of the file |
+
+## The module and the page
+
+`crates/wasihost/js/wasihost.js`, served as `wasihost.js`, defines `window.wasihost.start`. The module it loads imports
+nothing and exports `memory` and the `wh_*` functions listed at the top of that file. The consuming app writes those
+exports; `wasihost-client` is the state machine behind them.

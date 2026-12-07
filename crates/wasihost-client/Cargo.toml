@@ -4,8 +4,15 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "wasihost: the client a WebAssembly app bolts on (no_std + alloc); skeleton"
+description = "wasihost: the client a WebAssembly app bolts on (no_std + alloc, no I/O)"
 publish = false # stays until ROADMAP.md D1 (the name) is decided
+
+[dependencies]
+wasihost-proto = { version = "0.1.0", path = "../wasihost-proto" }
+
+# The client is tested against the real host.
+[dev-dependencies]
+wasihost = { path = "../wasihost" }
 
 [lints]
 workspace = true

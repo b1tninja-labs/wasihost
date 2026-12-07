@@ -11,6 +11,12 @@ Read 2026-12-06. No specification text is held in this repository. Labels:
 
 RFCs: [rfc-map.md](rfc-map.md) (primarysource).
 
+The implementation was written in `rdpkit` on 2026-12-06 from these, read there through `rfc_read` and recorded in that
+repository's `docs/sources.md`; **not re-read when it was moved here**: RFC 6455 1.3, 4.2 (the `Sec-WebSocket-Accept`
+example is a test vector), 5.1 to 5.5 and 7.4.1; RFC 3174 4, 5 and 6.1 (SHA-1) and RFC 4648 4 (base64), both only for
+that header. The RFC errata tool failed that day, so the one verified erratum `rfc_read` reports on RFC 6455 1.3 was not
+read.
+
 | Source | Label | Used for |
 |---|---|---|
 | <https://websockets.spec.whatwg.org/> | web-read | what a page can set in the handshake; credentials mode; `bufferedAmount` |

@@ -1,7 +1,11 @@
-//! The protocol between a `wasihost` host and the page that uses it: message types, capability names and versions.
-//!
-//! **Skeleton.** Nothing is implemented. The first implementation is being written as a tool in an `rdpkit` worktree and
-//! will be moved here (`PLAN.md`, "Where the implementation is"). No I/O belongs in this crate.
+//! The protocol between a `wasihost` host and the page that uses it: message types, their encoding and the limits.
+//! No I/O belongs in this crate.
 #![no_std]
 
 extern crate alloc;
+
+mod message;
+
+pub use message::{
+    Code, MAX_CHANNELS, MAX_DATA, MAX_MESSAGE, Malformed, Message, Offer, Reader, VERSION, WINDOW,
+};

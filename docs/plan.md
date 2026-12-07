@@ -7,17 +7,17 @@ authority on sequencing; `../ROADMAP.md` governs the work itself.
 
 ## Depends on
 
-- Nothing in the workspace today. Candidates for the implementation, each a decision (`../ROADMAP.md`, D6): `httpkit` for
+- Nothing in the workspace today. Candidates for later, each a decision (`../ROADMAP.md`, D6): `httpkit` for
   the HTTP request head of the upgrade, `tlskit` for SHA-1 (RFC 6455 section 4.2.2 needs it) and for TLS if `wss` is
   ever wanted.
 
 ## Consumed by
 
-- `rdpkit`'s WebAssembly RDP client (first consumer). No dependency arrow in `projecthub`: `rdpkit` delivers its codec
-  without this.
+- `rdpkit`'s WebAssembly RDP client, `tools/rdpweb` (first consumer), by path. No dependency arrow in `projecthub`:
+  `rdpkit` delivers its codec without this.
 
 ## Sequencing rules
 
 - Check `PORTFOLIO.md` before starting: at most two projects carry real effort at once.
-- Move the existing implementation in before writing new code here.
+- The first implementation is in; do not start a second one.
 - No second capability before admission (M2) and the grant model (M3) are `[ok]`.

@@ -5,10 +5,17 @@ version = 4
 [[package]]
 name = "wasihost"
 version = "0.1.0"
+dependencies = [
+ "wasihost-proto",
+]
 
 [[package]]
 name = "wasihost-client"
 version = "0.1.0"
+dependencies = [
+ "wasihost",
+ "wasihost-proto",
+]
 
 [[package]]
 name = "wasihost-proto"

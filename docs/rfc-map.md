@@ -10,6 +10,9 @@ Checked through the `primarysource` `rfc_*` tools on 2026-12-06.
 | 9220 | Bootstrapping WebSockets with HTTP/3 | Proposed Standard, current | abstract and outline only (`rfc_info` and the section 3 read returned tool errors) | not used |
 | 7692 | Compression Extensions for WebSocket | Proposed Standard, current | `rfc_info` only | not negotiated |
 
-Not read: RFC 6455 4.1, 5.1, 7 and 10.7, and its three verified errata (`rfc_errata` failed with an import error);
-RFC 7936 and 8307; RFC 4648 (base64, cited by 6455). RFC 6455 cites RFC 2616 for HTTP, which is obsolete;
+Read by the implementation's author, not at this scaffold (`sources.md`): RFC 6455 1.3, 5.1, 7.4.1; RFC 3174 4 to 6.1;
+RFC 4648 4.
+
+Not read: RFC 6455 4.1, 7 other than 7.4.1, and 10.7, and its three verified errata (`rfc_errata` failed with an import error);
+RFC 7936 and 8307. RFC 6455 cites RFC 2616 for HTTP, which is obsolete;
 `D:\code\httpkit\docs\rfc-map.md` records the successors, not re-checked here.
