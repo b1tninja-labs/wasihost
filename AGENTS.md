@@ -5,9 +5,10 @@ in a browser over one WebSocket, and the client side of it. `PLAN.md` is the des
 and the open owner decisions, `docs/sources.md` the sources. This file takes precedence over `D:\code\AGENTS.md` for work
 in this project. Read `docs/layout.md` before adding modules.
 
-**The crates are skeletons.** The first implementation is being written as a tool in an `rdpkit` worktree and is to be
-moved here. Do not write a second one; check where that work stands first (`PLAN.md`). The preview1 front end
-(`docs/rebinding.md`) is a proposal: build none of it before the owner accepts it (`ROADMAP.md`, D9).
+**The implementation is in**, moved here from `rdpkit` on 2026-12-06 (`PLAN.md`); do not start a second one.
+`rdpkit`'s `tools/rdpweb` builds against these crates by path, so check it when a public API or the protocol changes. Of
+the preview1 front end (`docs/rebinding.md`) only the smallest proof exists, built at the owner's request: build nothing
+beyond it before the owner accepts it (`ROADMAP.md`, D9).
 
 ## Commands
 

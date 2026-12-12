@@ -53,7 +53,8 @@ smallest proof could be built; that proof is what exists. Anything beyond it sti
 
 - **D1, name: `wasihost`** (owner, 2026-12-06). The names of the three crates (`wasihost`, `wasihost-proto`,
   `wasihost-client`) answered 404 on crates.io, and `wasihost` also on npm and PyPI. **Trademarks, including any in
-  "WASI", were not checked.** `publish = false` stays until the owner says to publish. No GitHub repository exists.
+  "WASI", were not checked.** `publish = false` stays until the owner says to publish. The repository is public at
+  `github.com/b1tninja-labs/wasihost`.
 - **D2, licence.** Apache-2.0, as the sibling Rust projects. Confirm.
 - **D3, where the run token travels:** URL (simple; ends up in history), subprotocol list (echoed in the handshake), or
   first message (admission completes after the upgrade). The code that was moved in uses the URL: the token is the

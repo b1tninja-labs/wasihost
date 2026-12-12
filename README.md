@@ -3,12 +3,12 @@
 A bolt-on "extension host" for WebAssembly apps in a browser: a native process on loopback offers **named, versioned,
 explicitly granted capabilities** to a page over one WebSocket, plus the small client side the app links in. First
 consumer: the WebAssembly RDP client of [`rdpkit`](https://github.com/b1tninja-labs/rdpkit), which needs a TCP
-connection a page cannot open. Planned first capabilities: `tcp.connect` to allowlisted targets and, perhaps, a
-read-only directory. UDP, files, clipboard, printer, smart card and audio are later.
+connection a page cannot open. The first capabilities are `tcp.connect` to allowlisted targets and `fs.read` on a
+read-only directory. UDP, writable files, clipboard, printer, smart card and audio are later.
 
 **Status: first implementation, moved in from `rdpkit` on 2026-12-06.** `tcp.connect` and a read-only `fs.read` work,
-with their tests; [ROADMAP.md](ROADMAP.md) says what is shown and what is open. `publish = false`; local repository,
-no remote.
+with their tests; [ROADMAP.md](ROADMAP.md) says what is shown and what is open. `publish = false`: nothing is on
+crates.io.
 
 | Crate | What it holds |
 |---|---|
