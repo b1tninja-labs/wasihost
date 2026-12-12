@@ -58,9 +58,21 @@ impl Session<'_> {
                     return Ok(());
                 };
                 if !open.sink.take_receive(data.len()) {
-                    return Err(broken("data beyond the credit"));
+                    return Err(broken("data beyond the credit or after the end"));
                 }
                 if let Err(fault) = open.channel.data(data) {
+                    open.sink.fail(fault);
+                }
+                Ok(())
+            }
+            Message::End { channel } => {
+                let Some(open) = self.live(channel)? else {
+                    return Ok(());
+                };
+                if !open.sink.take_end() {
+                    return Err(broken("an end before the channel opened, or a second one"));
+                }
+                if let Err(fault) = open.channel.end() {
                     open.sink.fail(fault);
                 }
                 Ok(())

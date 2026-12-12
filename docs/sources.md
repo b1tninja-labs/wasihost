@@ -21,6 +21,8 @@ read.
 |---|---|---|
 | <https://websockets.spec.whatwg.org/> | web-read | what a page can set in the handshake; credentials mode; `bufferedAmount` |
 
+RFC 6455 10.7 (invalid data) was read with `rfc_read` on 2026-12-12 for the `h.hostile` row.
+
 ## Browser security
 
 | Source | Label | Used for |

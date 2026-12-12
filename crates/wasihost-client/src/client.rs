@@ -37,6 +37,8 @@ pub enum Event {
     },
     /// The host ended a channel.
     Closed(u32),
+    /// The host has no more `Data` for a channel kept half open ([`Client::keep_half_open`]).
+    Ended(u32),
 }
 
 /// The connection must be dropped.
@@ -44,11 +46,19 @@ pub enum Event {
 pub struct Fatal(pub &'static str);
 
 #[derive(Default)]
+#[allow(clippy::struct_excessive_bools)] // independent flags, not one state
 struct Channel {
     send_credit: u32,
     backlog: VecDeque<u8>,
     unacknowledged: u32,
     owed: u32,
+    opened: bool,
+    /// The application asked to outlive the host's `End`.
+    half_open: bool,
+    /// [`Client::end`] was called; `End` follows the backlog.
+    ending: bool,
+    end_sent: bool,
+    end_received: bool,
 }
 
 /// The client.
@@ -117,6 +127,9 @@ impl Client {
         let Some(c) = self.channels.get_mut(&channel) else {
             return Err(Fatal("no such channel"));
         };
+        if c.ending {
+            return Err(Fatal("data after the end"));
+        }
         if c.backlog.len() + data.len() > MAX_BACKLOG {
             return Err(Fatal("the send backlog is full"));
         }
@@ -132,11 +145,33 @@ impl Client {
             };
             let n = c.backlog.len().min(c.send_credit as usize).min(MAX_DATA);
             if n == 0 {
+                if c.ending && !c.end_sent && c.opened && c.backlog.is_empty() {
+                    c.end_sent = true;
+                    self.queue(&Message::End { channel });
+                }
                 return;
             }
             let data: Vec<u8> = c.backlog.drain(..n).collect();
             c.send_credit -= u32::try_from(n).unwrap_or(0);
             self.queue(&Message::Data { channel, data });
+        }
+    }
+
+    /// Says there is nothing more to send on a channel: `End` goes out after what is waiting for credit, and the host
+    /// keeps delivering until it closes the channel. For `tcp.connect` this shuts the write side of the socket.
+    pub fn end(&mut self, channel: u32) {
+        if let Some(c) = self.channels.get_mut(&channel) {
+            c.half_open = true;
+            c.ending = true;
+            self.pump(channel);
+        }
+    }
+
+    /// Keeps a channel when the host says [`Event::Ended`], so that more can still be sent; [`Client::end`] or
+    /// [`Client::close`] then finishes it. Without this the host's `End` closes the channel.
+    pub fn keep_half_open(&mut self, channel: u32) {
+        if let Some(c) = self.channels.get_mut(&channel) {
+            c.half_open = true;
         }
     }
 
@@ -197,7 +232,8 @@ impl Client {
             | Message::Credit { channel, .. }
             | Message::Response { channel, .. }
             | Message::Error { channel, .. }
-            | Message::Close { channel } => *channel,
+            | Message::Close { channel }
+            | Message::End { channel } => *channel,
             _ => return Err(Fatal("a client message from the host")),
         };
         if channel > self.last_channel {
@@ -218,6 +254,7 @@ impl Client {
             Message::Opened { credit, .. } => {
                 if let Some(c) = self.channels.get_mut(&channel) {
                     c.send_credit = credit.min(WINDOW);
+                    c.opened = true;
                 }
                 self.pump(channel);
                 Some(Event::Opened(channel))
@@ -226,6 +263,9 @@ impl Client {
                 let Some(c) = self.channels.get_mut(&channel) else {
                     return Ok(None);
                 };
+                if c.end_received {
+                    return Err(Fatal("data after the host's end"));
+                }
                 let n = u32::try_from(data.len()).unwrap_or(u32::MAX);
                 c.unacknowledged = c.unacknowledged.saturating_add(n);
                 if c.unacknowledged.saturating_add(c.owed) > WINDOW {
@@ -247,6 +287,18 @@ impl Client {
                 code,
                 text,
             }),
+            Message::End { .. } => {
+                let Some(c) = self.channels.get_mut(&channel) else {
+                    return Ok(None);
+                };
+                c.end_received = true;
+                if c.half_open {
+                    Some(Event::Ended(channel))
+                } else {
+                    self.close(channel);
+                    Some(Event::Closed(channel))
+                }
+            }
             Message::Close { .. } => {
                 self.channels.remove(&channel);
                 Some(Event::Closed(channel))
@@ -336,6 +388,37 @@ mod tests {
                 credit: 64 * 1024
             }]
         );
+    }
+
+    #[test]
+    fn end_follows_the_backlog_and_the_hosts_end_closes_unless_kept() {
+        let mut c = welcomed();
+        let channel = c.open("t", 1, b"").unwrap();
+        c.send(channel, b"abc").unwrap();
+        c.end(channel);
+        assert!(c.send(channel, b"d").is_err(), "nothing after the end");
+        assert_eq!(sent(&mut c).len(), 1, "only the open");
+        let opened = Message::Opened { channel, credit: 2 };
+        from_host(&mut c, &opened).unwrap();
+        let data = |d: &[u8]| Message::Data {
+            channel,
+            data: d.to_vec(),
+        };
+        assert_eq!(sent(&mut c), [data(b"ab")]);
+        let credit = Message::Credit { channel, credit: 2 };
+        from_host(&mut c, &credit).unwrap();
+        assert_eq!(sent(&mut c), [data(b"c"), Message::End { channel }]);
+        // The host's end is reported, the channel stays, and nothing may follow it.
+        let end = Message::End { channel };
+        assert_eq!(from_host(&mut c, &end), Ok(Some(Event::Ended(channel))));
+        assert!(from_host(&mut c, &data(b"x")).is_err());
+        // A channel that did not ask to outlive it is closed, as before there was an `End`.
+        let mut c = welcomed();
+        let channel = c.open("t", 1, b"").unwrap();
+        sent(&mut c);
+        let end = Message::End { channel };
+        assert_eq!(from_host(&mut c, &end), Ok(Some(Event::Closed(channel))));
+        assert_eq!(sent(&mut c), [Message::Close { channel }]);
     }
 
     #[test]

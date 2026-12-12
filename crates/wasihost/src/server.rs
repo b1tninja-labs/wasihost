@@ -191,9 +191,11 @@ impl Drop for Running {
     fn drop(&mut self) {
         if let Some(t) = self.accept.take() {
             self.stop.store(true, Ordering::SeqCst);
-            // Wakes the blocked accept.
-            let _ = TcpStream::connect(self.addr);
-            let _ = t.join();
+            // Wakes the blocked accept. Where that fails (no local port left, say), joining would wait for some other
+            // connection, so the thread is left to stop at the next one.
+            if TcpStream::connect(self.addr).is_ok() {
+                let _ = t.join();
+            }
         }
     }
 }

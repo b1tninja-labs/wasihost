@@ -28,6 +28,7 @@ octets of UTF-8; "rest" is everything that is left.
 | 9 | `Error` | host | `u32` request id (0: the channel or connection), `u16` code, `str8` text |
 | 10 | `Cancel` | client | `u32` request id |
 | 11 | `Close` | both | empty |
+| 12 | `End` | both | empty |
 
 Decoding is strict: an unknown type, a short body, a trailing octet or a channel where none belongs is an error. A
 "rest" body carries no length of its own.
@@ -45,6 +46,9 @@ Error codes: 1 protocol, 2 version, 3 unknown capability, 4 not granted, 5 bad r
 - **Streams and flow control.** `Data` goes both ways. Each direction of a channel starts with a window of 256 KiB;
   `Credit` returns it as the receiver deals with the octets. The host stops reading its source (for TCP, the socket)
   when it has no credit, so back-pressure reaches the far end. A client that sends without credit is disconnected.
+- **End.** `End` says the sender has no more `Data` for the channel; the other direction stays open. Each side sends it
+  at most once, the client only after `Opened`. `Data` after it, a second one, or one before `Opened` ends the
+  connection. A capability that has no streams fails the channel. `Close` still ends both directions at once.
 - **Requests.** `Request` carries an identifier and a method number; `Response` or `Error` answers with the same
   identifier. `Cancel` gives one up.
 - **Close and cancel.** `Close` ends a channel from either side. A `Close` before `Opened` cancels the open.
@@ -55,8 +59,13 @@ Bounds: 32 KiB per payload, 64 KiB per message, 16 channels per connection, 32 c
 ## Capabilities
 
 **`tcp.connect` version 1.** The parameters are the target, octet for octet one of the grants. `Opened` follows the TCP
-connect; `Data` goes both ways; the end of the stream closes the channel (there is no half-close). When the client
-closes the channel, what it had sent is written to the socket first.
+connect; `Data` goes both ways. The target's end of stream is sent as `End`; the client's `End` shuts the socket's write
+side once what it sent is written; the host closes the channel when both have happened. A connection that breaks fails
+the channel (code io). When the client closes the channel, what it had sent is written to the socket first. At most 64
+connection attempts are in progress at once; a further `Open` is refused (code limit).
+
+The client library closes a channel on the host's `End` unless the application asked to keep it half open
+(`keep_half_open`, or `end`), so an application that never heard of `End` sees the channel close as before.
 
 **`fs.read` version 1.** No parameters. The one grant is a display name, never the host's path. Paths are relative and
 `/`-separated; links are neither listed nor followed.

@@ -7,18 +7,6 @@ fn adm_token() {
 }
 
 #[test]
-#[ignore = "not implemented: ROADMAP.md row tcp.relay"]
-fn tcp_relay() {
-    panic!("tcp.relay is not implemented");
-}
-
-#[test]
-#[ignore = "not implemented: ROADMAP.md row h.hostile"]
-fn h_hostile() {
-    panic!("h.hostile is not implemented");
-}
-
-#[test]
 #[ignore = "not implemented: ROADMAP.md row h.browser"]
 fn h_browser() {
     panic!("h.browser is not implemented");

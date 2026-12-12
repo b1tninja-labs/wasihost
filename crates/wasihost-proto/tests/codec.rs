@@ -50,6 +50,7 @@ fn all() -> Vec<Message> {
         },
         Message::Cancel { channel: 2, id: 3 },
         Message::Close { channel: 2 },
+        Message::End { channel: 2 },
     ]
 }
 
@@ -82,7 +83,7 @@ fn cap_codec() {
 
     for bytes in [
         &[0u8, 0, 0, 0, 0][..],
-        &[12, 1, 0, 0, 0],
+        &[13, 1, 0, 0, 0],
         &[1, 1, 0, 0, 0, 1, 0],
         &[5, 0, 0, 0, 0, 1],
         // A welcome that claims 255 capabilities and holds none.

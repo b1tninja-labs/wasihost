@@ -57,6 +57,15 @@ pub trait Channel: Send {
         Err(unsupported())
     }
 
+    /// The client has no more stream octets; what goes to it continues. Called at most once, after every
+    /// [`Channel::data`].
+    ///
+    /// # Errors
+    /// Ends the channel.
+    fn end(&mut self) -> Result<(), Fault> {
+        Err(unsupported())
+    }
+
     /// A request. The answer is the return value.
     ///
     /// # Errors
@@ -102,6 +111,7 @@ impl Out {
 }
 
 #[derive(Default)]
+#[allow(clippy::struct_excessive_bools)] // independent flags, not one state
 struct Flow {
     /// Octets the channel may still send to the client.
     send: u32,
@@ -109,6 +119,10 @@ struct Flow {
     receive: u32,
     opened: bool,
     closed: bool,
+    /// The client said `End`.
+    received_end: bool,
+    /// The host said `End`.
+    sent_end: bool,
 }
 
 struct State {
@@ -170,7 +184,7 @@ impl Sink {
                         .wait(f)
                         .unwrap_or_else(PoisonError::into_inner);
                 }
-                if f.closed || !f.opened {
+                if f.closed || !f.opened || f.sent_end {
                     return false;
                 }
                 let n = data.len().min(f.send as usize).min(MAX_DATA);
@@ -184,6 +198,20 @@ impl Sink {
             data = &data[n..];
         }
         true
+    }
+
+    /// Says there are no more stream octets for the client; the channel stays, for what the client still sends.
+    /// Call it from the thread that calls [`Sink::data`].
+    pub fn finish(&self) {
+        let mut f = self.flow();
+        if f.closed || !f.opened || f.sent_end {
+            return;
+        }
+        f.sent_end = true;
+        drop(f);
+        self.0.out.message(&Message::End {
+            channel: self.0.channel,
+        });
     }
 
     /// Says `n` octets from the client are dealt with.
@@ -248,11 +276,19 @@ impl Sink {
         self.0.changed.notify_all();
     }
 
+    /// Books the client's `End`; `false` when it may not send one.
+    pub(crate) fn take_end(&self) -> bool {
+        let mut f = self.flow();
+        let first = f.opened && !f.received_end;
+        f.received_end = true;
+        first
+    }
+
     /// Books `n` octets from the client; `false` when it had no allowance for them.
     pub(crate) fn take_receive(&self, n: usize) -> bool {
         let mut f = self.flow();
         match u32::try_from(n) {
-            Ok(n) if f.opened && n <= f.receive => {
+            Ok(n) if f.opened && !f.received_end && n <= f.receive => {
                 f.receive -= n;
                 true
             }

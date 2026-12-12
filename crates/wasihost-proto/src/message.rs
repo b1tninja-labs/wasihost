@@ -17,6 +17,7 @@
 //! | 9 | `Error` | host | `u32` request id (0: the channel or connection), `u16` code, `str8` text |
 //! | 10 | `Cancel` | client | `u32` request id |
 //! | 11 | `Close` | both | empty |
+//! | 12 | `End` | both | empty |
 //!
 //! Decoding is strict: an unknown type, a short body, a trailing octet or a channel where none belongs is an error.
 
@@ -196,6 +197,11 @@ pub enum Message {
         /// The channel.
         channel: u32,
     },
+    /// The sender has no more `Data` for this channel; the other direction stays open.
+    End {
+        /// The channel.
+        channel: u32,
+    },
 }
 
 impl core::fmt::Debug for Message {
@@ -236,6 +242,7 @@ impl core::fmt::Debug for Message {
             } => write!(f, "Error({channel}, {id}, {code:?})"),
             Self::Cancel { channel, id } => write!(f, "Cancel({channel}, {id})"),
             Self::Close { channel } => write!(f, "Close({channel})"),
+            Self::End { channel } => write!(f, "End({channel})"),
         }
     }
 }
@@ -410,6 +417,7 @@ impl Message {
             Self::Error { channel, .. } => (9, *channel),
             Self::Cancel { channel, .. } => (10, *channel),
             Self::Close { channel } => (11, *channel),
+            Self::End { channel } => (12, *channel),
         }
     }
 
@@ -472,7 +480,7 @@ impl Message {
                 put_str8(&mut out, text)?;
             }
             Self::Cancel { id, .. } => out.extend_from_slice(&id.to_le_bytes()),
-            Self::Close { .. } => {}
+            Self::Close { .. } | Self::End { .. } => {}
         }
         if out.len() > MAX_MESSAGE {
             return Err(Malformed);
@@ -494,7 +502,7 @@ impl Message {
         // 1 and 2 are about the connection; 9 may be about either; the rest need a channel.
         match kind {
             1 | 2 if channel != 0 => return Err(Malformed),
-            3..=8 | 10 | 11 if channel == 0 => return Err(Malformed),
+            3..=8 | 10..=12 if channel == 0 => return Err(Malformed),
             _ => {}
         }
         let message = match kind {
@@ -540,6 +548,7 @@ impl Message {
                 id: r.u32()?,
             },
             11 => Self::Close { channel },
+            12 => Self::End { channel },
             _ => return Err(Malformed),
         };
         r.end()?;

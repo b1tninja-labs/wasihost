@@ -2,15 +2,15 @@
 
 mod common;
 
-use std::io::Read;
-use std::net::TcpListener;
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
 use common::{Client, LONG, echo, host};
-use wasihost::TcpConnect;
 use wasihost::proto::{Code, MAX_DATA, Message, WINDOW};
+use wasihost::{TcpConnect, ws};
 
 #[test]
 fn tcp_allow() {
@@ -83,7 +83,101 @@ fn tcp_resolve() {
     c.echoed(2, b"by name");
 }
 
-// Part of `tcp.relay`, which stays open: there is no half-close.
+/// A host granted one target, a channel to it, and the target's end of the connection.
+fn relay() -> (wasihost::Running, Client, TcpStream) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    let running = host()
+        .capability(TcpConnect::new(vec![addr.clone()]))
+        .start(0)
+        .unwrap();
+    let mut c = Client::greeted(&running);
+    assert!(matches!(
+        c.open(1, "tcp.connect", addr.as_bytes()),
+        Message::Opened { .. }
+    ));
+    let (server, _) = l.accept().unwrap();
+    server.set_read_timeout(Some(LONG)).unwrap();
+    (running, c, server)
+}
+
+fn data(bytes: &[u8]) -> Message {
+    Message::Data {
+        channel: 1,
+        data: bytes.to_vec(),
+    }
+}
+
+fn credit(n: u32) -> Message {
+    Message::Credit {
+        channel: 1,
+        credit: n,
+    }
+}
+
+#[test]
+fn tcp_relay() {
+    let end = Message::End { channel: 1 };
+    let close = Message::Close { channel: 1 };
+
+    // The client ends first: the target reads to the end and can still answer.
+    let (_running, mut c, mut server) = relay();
+    c.send(&data(b"question"));
+    c.send(&end);
+    let mut heard = Vec::new();
+    server.read_to_end(&mut heard).unwrap();
+    assert_eq!(heard, b"question");
+    assert_eq!(c.message(), credit(8));
+    server.write_all(b"answer").unwrap();
+    assert_eq!(c.message(), data(b"answer"));
+    server.shutdown(Shutdown::Write).unwrap();
+    assert_eq!(c.message(), end);
+    assert_eq!(c.message(), close);
+
+    // The target ends first: the client hears of it and can still send.
+    let (_running, mut c, mut server) = relay();
+    server.write_all(b"greeting").unwrap();
+    server.shutdown(Shutdown::Write).unwrap();
+    assert_eq!(c.message(), data(b"greeting"));
+    assert_eq!(c.message(), end);
+    c.send(&data(b"reply"));
+    assert_eq!(c.message(), credit(5));
+    c.send(&end);
+    assert_eq!(c.message(), close);
+    let mut heard = Vec::new();
+    server.read_to_end(&mut heard).unwrap();
+    assert_eq!(heard, b"reply");
+
+    // A connection that breaks is an error on its stream, not an end, and the session lives on. Closing a socket with
+    // unread data resets it.
+    let (_running, mut c, server) = relay();
+    c.send(&data(b"unread"));
+    assert_eq!(c.message(), credit(6));
+    server.peek(&mut [0u8; 1]).unwrap();
+    drop(server);
+    assert!(matches!(
+        c.message(),
+        Message::Error {
+            channel: 1,
+            id: 0,
+            code: Code::Io,
+            ..
+        }
+    ));
+    assert_eq!(c.message(), close);
+    assert_eq!(c.refused(2, "tcp.connect", b"nowhere:1"), Code::NotGranted);
+
+    // Data after the client's own end breaks the protocol.
+    let (_running, mut c, _server) = relay();
+    c.send(&end);
+    c.send(&data(b"more"));
+    assert_eq!(c.closed_with(), ws::POLICY);
+
+    // Payload octets are not in what a message prints.
+    let shown = format!("{:?}", data(b"secret"));
+    assert_eq!(shown, "Data(1, 6 octets)");
+}
+
 #[test]
 fn what_was_sent_before_a_close_still_arrives_and_the_socket_ends() {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();

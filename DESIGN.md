@@ -41,12 +41,15 @@ pub trait Capability: Send + Sync {
 
 pub trait Channel: Send {
     fn data(&mut self, data: Vec<u8>) -> Result<(), Fault>;                       // streams
+    fn end(&mut self) -> Result<(), Fault>;                                       // the client's half-close
     fn request(&mut self, method: u16, payload: &[u8]) -> Result<Vec<u8>, Fault>; // requests
     fn cancel(&mut self, id: u32);
 }
 ```
 
-`Sink` is the way back: `opened`, `data` (blocks while there is no credit), `grant`, `close`, `fail`. Register it with
+`Channel::end` (the client has no more stream octets) refuses unless a capability provides it. `Sink` is the way
+back: `opened`, `data` (blocks while there is no credit), `finish` (no more data for the client), `grant`, `close`,
+`fail`. Register it with
 `Host::capability`. Neither the session loop nor the protocol changes.
 
 Checklist for a new one:
@@ -79,6 +82,5 @@ through `Sink`. Neither is built, since no capability needs it; the wire format 
   host then blocks on its socket and drops the connection after the write timeout.
 * No per-capability rate limit.
 * One idle timeout only (the HTTP head); an open WebSocket may stay idle.
-* No half-close on `tcp.connect`.
 * The request head bound is checked between reads of 1 KiB, so a head may pass it by less than that.
 * No program of its own: an application builds its host from the library (`rdpkit`'s `tools/rdpweb/host`).

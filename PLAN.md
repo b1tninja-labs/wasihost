@@ -76,7 +76,6 @@ Where the code differs from this plan, none of it settled by the owner:
   and there is no host program here.
 - **Asking.** "The client says what it wants": the hello names nothing; the answer lists everything granted.
 - **Flow control** is per stream. Responses to requests have none.
-- **Relay.** No half-close.
 - The token travels in the URL (D3), and the host serves the app's static files (D8).
 
 ## Ladder
