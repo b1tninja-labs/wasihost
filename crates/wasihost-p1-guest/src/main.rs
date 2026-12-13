@@ -1,7 +1,9 @@
-//! An ordinary `std` program. It knows nothing about `wasihost`: it reads `/share/hello.txt`, prints its arguments and
-//! the time, and then tries what a read-only, confined directory must not allow, reporting what `std::io` said.
+//! An ordinary `std` program. It knows nothing about `wasihost`: it reads `/share/hello.txt`, prints its arguments,
+//! environment, a random number and the time, and then tries what a read-only, confined directory must not allow,
+//! reporting what `std::io` said. Given the argument `exit=N`, it stops with that code before touching a file.
 
 use std::fs;
+use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -16,6 +18,14 @@ fn main() -> io::Result<()> {
     let started = Instant::now();
     let args: Vec<String> = std::env::args().collect();
     println!("args: {args:?}");
+    let mut env: Vec<(String, String)> = std::env::vars().collect();
+    env.sort();
+    println!("env: {env:?}");
+    // `std` seeds this from `random_get`, so the number differs from run to run.
+    println!("random: {:016x}", RandomState::new().hash_one(0u8));
+    if let Some(code) = args.iter().find_map(|a| a.strip_prefix("exit=")) {
+        std::process::exit(code.parse().map_err(io::Error::other)?);
+    }
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(d) => println!("unix time: {} s", d.as_secs()),
         Err(e) => println!("the clock is before 1970: {e}"),
