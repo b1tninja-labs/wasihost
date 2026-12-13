@@ -167,15 +167,43 @@ fn tcp_relay() {
     assert_eq!(c.message(), close);
     assert_eq!(c.refused(2, "tcp.connect", b"nowhere:1"), Code::NotGranted);
 
-    // Data after the client's own end breaks the protocol.
-    let (_running, mut c, _server) = relay();
-    c.send(&end);
-    c.send(&data(b"more"));
-    assert_eq!(c.closed_with(), ws::POLICY);
+    // Data after the client's own end breaks the protocol, empty data too.
+    for late in [&b"more"[..], b""] {
+        let (_running, mut c, _server) = relay();
+        c.send(&end);
+        c.send(&data(late));
+        assert_eq!(c.closed_with(), ws::POLICY);
+    }
 
     // Payload octets are not in what a message prints.
     let shown = format!("{:?}", data(b"secret"));
     assert_eq!(shown, "Data(1, 6 octets)");
+    // Nor in what the frame decoder prints, holding them or handing them out.
+    let shown = format!("{:?}", ws::Incoming::Message(b"secret".to_vec()));
+    assert_eq!(shown, "Message(6 octets)");
+    let shown = format!("{:?}", ws::Incoming::Ping(b"secret".to_vec()));
+    assert_eq!(shown, "Ping(6 octets)");
+    let mut decoder = ws::Decoder::default();
+    let part = ws::client_frame(false, ws::BINARY, [1; 4], b"secret");
+    decoder.push(&part);
+    decoder.push(&part[..7]);
+    assert_eq!(decoder.next(), Ok(None));
+    let shown = format!("{decoder:?}");
+    assert_eq!(shown, "Decoder(7 octets buffered, 6 of a message)");
+}
+
+#[test]
+fn an_idle_channel_stays_open() {
+    let (_running, mut c, mut server) = relay();
+    // Longer than several of the reader's looks at whether the channel is closed.
+    thread::sleep(Duration::from_millis(600));
+    server.write_all(b"late").unwrap();
+    assert_eq!(c.message(), data(b"late"));
+    c.send(&data(b"still"));
+    assert_eq!(c.message(), credit(5));
+    let mut heard = [0u8; 5];
+    server.read_exact(&mut heard).unwrap();
+    assert_eq!(&heard, b"still");
 }
 
 #[test]

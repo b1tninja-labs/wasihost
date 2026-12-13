@@ -2,6 +2,7 @@
 
 use std::io::Write;
 use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use crate::proto::{Code, MAX_DATA, Message, WINDOW};
@@ -48,7 +49,7 @@ fn unsupported() -> Fault {
 /// One open channel. The methods are called on the connection's reading thread and must not block for long.
 /// Dropping it must release what it holds.
 pub trait Channel: Send {
-    /// Stream octets from the client, never more than [`WINDOW`] ahead of [`Sink::grant`].
+    /// Stream octets from the client, at least one and never more than [`WINDOW`] ahead of [`Sink::grant`].
     ///
     /// # Errors
     /// Ends the channel.
@@ -82,16 +83,23 @@ pub trait Channel: Send {
 }
 
 /// The WebSocket's sending side, shared by the channels.
-pub(crate) struct Out(Mutex<TcpStream>);
+pub(crate) struct Out {
+    stream: Mutex<TcpStream>,
+    /// The session's `tcp.connect` connections whose threads are still there, for their bound.
+    connections: Arc<AtomicUsize>,
+}
 
 impl Out {
     pub(crate) fn new(stream: TcpStream) -> Self {
-        Self(Mutex::new(stream))
+        Self {
+            stream: Mutex::new(stream),
+            connections: Arc::default(),
+        }
     }
 
     pub(crate) fn frame(&self, opcode: u8, payload: &[u8]) {
         let bytes = ws::frame(opcode, payload);
-        let mut s = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut s = self.stream.lock().unwrap_or_else(PoisonError::into_inner);
         if s.write_all(&bytes).is_err() {
             // A peer that does not read ends the connection; the reading thread sees it.
             let _ = s.shutdown(Shutdown::Both);
@@ -105,7 +113,7 @@ impl Out {
     }
 
     pub(crate) fn shutdown(&self) {
-        let s = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let s = self.stream.lock().unwrap_or_else(PoisonError::into_inner);
         let _ = s.shutdown(Shutdown::Both);
     }
 }
@@ -150,6 +158,11 @@ impl Sink {
             flow: Mutex::default(),
             changed: Condvar::new(),
         }))
+    }
+
+    /// The count of the session's connections.
+    pub(crate) fn connections(&self) -> &Arc<AtomicUsize> {
+        &self.0.out.connections
     }
 
     fn flow(&self) -> MutexGuard<'_, Flow> {

@@ -13,8 +13,8 @@ use crate::proto::{Code, MAX_CHANNELS, MAX_DATA, Message, Offer, VERSION, WINDOW
 /// The most octets waiting for credit on one channel.
 pub const MAX_BACKLOG: usize = 1 << 20;
 
-/// What a received message means to the application.
-#[derive(Debug, PartialEq, Eq)]
+/// What a received message means to the application. Its `Debug` shows payload lengths, never payload octets.
+#[derive(PartialEq, Eq)]
 pub enum Event {
     /// The host's offers.
     Welcome(Vec<Offer>),
@@ -39,6 +39,27 @@ pub enum Event {
     Closed(u32),
     /// The host has no more `Data` for a channel kept half open ([`Client::keep_half_open`]).
     Ended(u32),
+}
+
+impl core::fmt::Debug for Event {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Welcome(offers) => write!(f, "Welcome({offers:?})"),
+            Self::Opened(channel) => write!(f, "Opened({channel})"),
+            Self::Data(channel, data) => write!(f, "Data({channel}, {} octets)", data.len()),
+            Self::Response(channel, id, payload) => {
+                write!(f, "Response({channel}, {id}, {} octets)", payload.len())
+            }
+            Self::Failed {
+                channel,
+                id,
+                code,
+                text,
+            } => write!(f, "Failed({channel}, {id}, {code:?}, {text:?})"),
+            Self::Closed(channel) => write!(f, "Closed({channel})"),
+            Self::Ended(channel) => write!(f, "Ended({channel})"),
+        }
+    }
 }
 
 /// The connection must be dropped.
@@ -419,6 +440,14 @@ mod tests {
         let end = Message::End { channel };
         assert_eq!(from_host(&mut c, &end), Ok(Some(Event::Closed(channel))));
         assert_eq!(sent(&mut c), [Message::Close { channel }]);
+    }
+
+    #[test]
+    fn debug_of_an_event_shows_lengths_never_payload() {
+        let data = Event::Data(1, b"secret".to_vec());
+        assert_eq!(alloc::format!("{data:?}"), "Data(1, 6 octets)");
+        let response = Event::Response(1, 2, b"secret".to_vec());
+        assert_eq!(alloc::format!("{response:?}"), "Response(1, 2, 6 octets)");
     }
 
     #[test]

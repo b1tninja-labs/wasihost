@@ -29,8 +29,8 @@ pub const PING: u8 = 0x9;
 /// Opcode of a pong.
 pub const PONG: u8 = 0xA;
 
-/// What a client's octets amount to.
-#[derive(Debug, PartialEq, Eq)]
+/// What a client's octets amount to. Its `Debug` shows lengths, never payload octets.
+#[derive(PartialEq, Eq)]
 pub enum Incoming {
     /// A whole binary message.
     Message(Vec<u8>),
@@ -38,6 +38,16 @@ pub enum Incoming {
     Ping(Vec<u8>),
     /// The client closes.
     Close,
+}
+
+impl std::fmt::Debug for Incoming {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Message(m) => write!(f, "Message({} octets)", m.len()),
+            Self::Ping(data) => write!(f, "Ping({} octets)", data.len()),
+            Self::Close => f.write_str("Close"),
+        }
+    }
 }
 
 /// A server frame: final, unmasked (section 5.1).
@@ -61,11 +71,22 @@ pub fn frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
 }
 
 /// Reassembles client messages.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Decoder {
     buffer: Vec<u8>,
     message: Vec<u8>,
     fragmented: bool,
+}
+
+impl std::fmt::Debug for Decoder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Decoder({} octets buffered, {} of a message)",
+            self.buffer.len(),
+            self.message.len()
+        )
+    }
 }
 
 /// A frame header: its length, the payload's, the opcode and the FIN bit.

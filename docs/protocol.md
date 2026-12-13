@@ -46,6 +46,9 @@ Error codes: 1 protocol, 2 version, 3 unknown capability, 4 not granted, 5 bad r
 - **Streams and flow control.** `Data` goes both ways. Each direction of a channel starts with a window of 256 KiB;
   `Credit` returns it as the receiver deals with the octets. The host stops reading its source (for TCP, the socket)
   when it has no credit, so back-pressure reaches the far end. A client that sends without credit is disconnected.
+- **Empty `Data`.** A client has no reason to send one, and the client library never does. The host ignores it rather
+  than refusing it: it costs no credit, so it is never passed to the capability, where it could wait without bound.
+  The rules of `End` hold for it as for any other `Data`. (A capability for datagrams would have to change this.)
 - **End.** `End` says the sender has no more `Data` for the channel; the other direction stays open. Each side sends it
   at most once, the client only after `Opened`. `Data` after it, a second one, or one before `Opened` ends the
   connection. A capability that has no streams fails the channel. `Close` still ends both directions at once.
@@ -61,8 +64,10 @@ Bounds: 32 KiB per payload, 64 KiB per message, 16 channels per connection, 32 c
 **`tcp.connect` version 1.** The parameters are the target, octet for octet one of the grants. `Opened` follows the TCP
 connect; `Data` goes both ways. The target's end of stream is sent as `End`; the client's `End` shuts the socket's write
 side once what it sent is written; the host closes the channel when both have happened. A connection that breaks fails
-the channel (code io). When the client closes the channel, what it had sent is written to the socket first. At most 64
-connection attempts are in progress at once; a further `Open` is refused (code limit).
+the channel (code io). When the client closes the channel, what it had sent is written to the socket first; what the
+target has not taken about 10 seconds later (20 when a write was already waiting) is given up. At most 64 connection
+attempts are in progress at once, at most 64 connections of one session and 512 of all sessions are held at once, closed
+channels still finishing included; a further `Open` is refused (code limit).
 
 The client library closes a channel on the host's `End` unless the application asked to keep it half open
 (`keep_half_open`, or `end`), so an application that never heard of `End` sees the channel close as before.

@@ -14,3 +14,15 @@
 - At most 64 connection attempts in progress at once.
 - Hostile-input test over handshake, frames, protocol and floods.
 - Fixed: dropping `Running` could wait forever when its wake-up connection failed.
+- Fixed: a request head that is too long, too slow, cut short or not UTF-8 is answered (431, 408, 400) instead of closed
+  without a reply. The bound of 8 KiB on the head is now exact, and the time spent taking unread input after any reply
+  is bounded as a whole (200 ms), not for each read.
+- Fixed: a closed `tcp.connect` channel kept a thread and the connection to the target until the target sent or closed,
+  on Windows even after the WebSocket was closed. The reader now looks every 100 ms whether the channel is closed, and
+  what was sent before a close is given up when the target does not take it in time. A session holds at most 64
+  connections, closed ones that are still finishing included, and all sessions together 512; `TcpConnect::connections`
+  counts them.
+- Fixed: empty `Data`, which costs no credit, could queue without bound; the host now ignores it. What waits to be
+  written to a target is joined, so that small messages cost no more than their octets.
+- Fixed: the `Debug` output of `wasihost_client::Event`, `ws::Incoming`, `ws::Decoder` and `proto::Reader` showed
+  payload octets; it shows lengths.

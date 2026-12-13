@@ -251,9 +251,14 @@ impl core::fmt::Debug for Message {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Malformed;
 
-/// A cursor over octets from the other side.
-#[derive(Debug)]
+/// A cursor over octets from the other side. Its `Debug` shows how many are left, never which.
 pub struct Reader<'a>(&'a [u8]);
+
+impl core::fmt::Debug for Reader<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Reader({} octets)", self.0.len())
+    }
+}
 
 impl<'a> Reader<'a> {
     /// A reader over `bytes`.

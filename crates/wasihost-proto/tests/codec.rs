@@ -126,4 +126,6 @@ fn debug_shows_no_payload() {
         data: b"secret".to_vec(),
     };
     assert_eq!(format!("{m:?}"), "Data(1, 6 octets)");
+    let reader = wasihost_proto::Reader::new(b"secret");
+    assert_eq!(format!("{reader:?}"), "Reader(6 octets)");
 }

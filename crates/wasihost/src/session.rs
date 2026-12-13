@@ -60,6 +60,10 @@ impl Session<'_> {
                 if !open.sink.take_receive(data.len()) {
                     return Err(broken("data beyond the credit or after the end"));
                 }
+                // An empty one costs no credit, so nothing bounds how many wait: the channel never gets it.
+                if data.is_empty() {
+                    return Ok(());
+                }
                 if let Err(fault) = open.channel.data(data) {
                     open.sink.fail(fault);
                 }

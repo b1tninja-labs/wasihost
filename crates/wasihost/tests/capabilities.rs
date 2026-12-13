@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{Client, LONG, echo, host, open_message};
 use wasihost::proto::{Code, MAX_DATA, Message, VERSION, WINDOW};
@@ -132,7 +132,11 @@ impl Capability for Hoard {
 }
 
 impl Channel for Hoarded {
-    fn data(&mut self, _: Vec<u8>) -> Result<(), Fault> {
+    fn data(&mut self, data: Vec<u8>) -> Result<(), Fault> {
+        // An empty one costs no credit, so it must not get this far: a channel may queue what it is given.
+        if data.is_empty() {
+            return Err(Fault::new(Code::BadRequest, "empty data"));
+        }
         Ok(())
     }
 }
@@ -205,6 +209,13 @@ fn cap_streams() {
     // The other direction: a window of data is taken, one octet more ends the connection.
     let mut c = Client::greeted(&running);
     c.open(1, "test.hoard", b"");
+    // Empty data is dropped: the channel never sees it and the connection lives.
+    c.send(&Message::Data {
+        channel: 1,
+        data: vec![],
+    });
+    c.send_raw(&ws::client_frame(true, ws::PING, [1; 4], b"empty"));
+    assert_eq!(c.frame(), Some((ws::PONG, b"empty".to_vec())));
     for _ in 0..WINDOW as usize / MAX_DATA {
         c.send(&Message::Data {
             channel: 1,
@@ -220,6 +231,24 @@ fn cap_streams() {
     assert_eq!(c.closed_with(), ws::POLICY);
 }
 
+/// A target that accepts and then neither reads, writes nor closes.
+fn silent() -> String {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    thread::spawn(move || {
+        let _held: Vec<_> = l.incoming().collect();
+    });
+    addr
+}
+
+fn eventually(done: impl Fn() -> bool, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !done() {
+        assert!(Instant::now() < deadline, "still there: {what}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn cap_teardown() {
     // One target that only reads, one that only writes and is stopped by the missing credit.
@@ -232,9 +261,11 @@ fn cap_teardown() {
         let _ = tx.send(());
     });
     let (flooding, write_ended) = flood();
+    let silent = silent();
     let (dropped, channel_dropped) = mpsc::channel();
+    let tcp = TcpConnect::new(vec![flooding.clone(), reading.clone(), silent.clone()]);
     let running = host()
-        .capability(TcpConnect::new(vec![flooding.clone(), reading.clone()]))
+        .capability(tcp.clone())
         .capability(Hoard(dropped))
         .start(0)
         .unwrap();
@@ -249,12 +280,25 @@ fn cap_teardown() {
         c.open(3, "test.hoard", b""),
         Message::Opened { channel: 3, .. }
     ));
+    // To a target that never sends or closes: one channel stays open, one is closed, one half closed and then closed.
+    for channel in 4..=6 {
+        assert!(matches!(
+            c.open(channel, "tcp.connect", silent.as_bytes()),
+            Message::Opened { .. }
+        ));
+    }
+    c.send(&Message::Close { channel: 5 });
+    c.send(&Message::End { channel: 6 });
+    c.send(&Message::Close { channel: 6 });
+    // The closed ones are let go while the connection lives.
+    eventually(|| tcp.connections() == 3, "the closed channels");
     assert!(read_ended.try_recv().is_err() && channel_dropped.try_recv().is_err());
     // The client goes away without a word.
     drop(c);
     channel_dropped.recv_timeout(LONG).expect("the channel");
     read_ended.recv_timeout(LONG).expect("the reading target");
     write_ended.recv_timeout(LONG).expect("the writing target");
+    eventually(|| tcp.connections() == 0, "the silent target's channel");
 }
 
 #[test]
