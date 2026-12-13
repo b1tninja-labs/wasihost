@@ -7,20 +7,27 @@
 //! * a path that does not start with the run's token;
 //! * any method but `GET`, a request body, a head over [`MAX_HEAD`] octets or one that takes over five seconds.
 //!
+//! Each is answered with an HTTP error and no upgrade. A head that is too long gets 431, one that takes too long 408, and
+//! one that is cut short or is not UTF-8 gets 400. Only a connection that is already broken is closed without a reply.
+//!
 //! No request line, path or header is logged.
 
-use std::io::{self, Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::time::{Duration, Instant};
 
 use crate::server::{GLUE, Shared};
 use crate::{safepath, session, sha1};
 
-/// The most octets of request line and headers.
+/// The most octets of request line and headers, the empty line that ends them included.
 pub(crate) const MAX_HEAD: usize = 8 * 1024;
 /// The largest static file served.
 const MAX_FILE: u64 = 64 << 20;
 const READ_BUDGET: Duration = Duration::from_secs(5);
+/// How long one write of the reply to a head that was not taken may block: the time for the handshake may be spent.
+const LATE_WRITE: Duration = Duration::from_secs(1);
+/// How long, in all, unread input is taken after a reply.
+const DRAIN_BUDGET: Duration = Duration::from_millis(200);
 
 struct Request {
     method: String,
@@ -78,26 +85,39 @@ fn parse(head: &str) -> Option<Request> {
     })
 }
 
-/// The head and whatever followed it.
-fn read_head(stream: &mut TcpStream) -> Option<(String, Vec<u8>)> {
+const BAD_REQUEST: &str = "400 Bad Request";
+const TIMED_OUT: &str = "408 Request Timeout";
+const HEAD_TOO_LARGE: &str = "431 Request Header Fields Too Large";
+
+/// The head and whatever followed it, or the status that refuses it: none when the connection is broken.
+fn read_head(stream: &mut TcpStream) -> Result<(String, Vec<u8>), Option<&'static str>> {
     let deadline = Instant::now() + READ_BUDGET;
     let mut buf = Vec::new();
     let mut chunk = [0u8; 1024];
     loop {
         if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
             let rest = buf.split_off(end + 4);
-            return Some((String::from_utf8(buf).ok()?, rest));
+            let head = String::from_utf8(buf).map_err(|_| Some(BAD_REQUEST))?;
+            return Ok((head, rest));
+        }
+        // No read goes past the bound, so no head longer than it is ever complete.
+        let room = chunk.len().min(MAX_HEAD - buf.len());
+        if room == 0 {
+            return Err(Some(HEAD_TOO_LARGE));
         }
         let left = deadline.saturating_duration_since(Instant::now());
-        if buf.len() >= MAX_HEAD || left.is_zero() {
-            return None;
+        if left.is_zero() {
+            return Err(Some(TIMED_OUT));
         }
-        stream.set_read_timeout(Some(left)).ok()?;
-        let n = stream.read(&mut chunk).ok()?;
-        if n == 0 {
-            return None;
+        stream.set_read_timeout(Some(left)).map_err(|_| None)?;
+        match stream.read(&mut chunk[..room]) {
+            Ok(0) => return Err(Some(BAD_REQUEST)),
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                return Err(Some(TIMED_OUT));
+            }
+            Err(_) => return Err(None),
         }
-        buf.extend_from_slice(&chunk[..n]);
     }
 }
 
@@ -248,28 +268,43 @@ fn decide(shared: &Shared, r: &Request) -> Decision {
     websocket(r)
 }
 
+/// Sends a reply that ends the connection.
+fn answer(stream: &mut TcpStream, port: u16, reply: &Reply) {
+    let _ = send(stream, port, reply);
+    let _ = stream.shutdown(Shutdown::Write);
+    // So that unread input does not turn the close into a reset that loses the reply. The bound is on the whole, so
+    // that a client that keeps sending does not keep the thread.
+    let deadline = Instant::now() + DRAIN_BUDGET;
+    let mut sink = [0u8; 1024];
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero()
+            || stream.set_read_timeout(Some(left)).is_err()
+            || !stream.read(&mut sink).is_ok_and(|n| n > 0)
+        {
+            break;
+        }
+    }
+}
+
 pub(crate) fn serve(mut stream: TcpStream, shared: &Shared) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
-    let Some((head, early)) = read_head(&mut stream) else {
-        return;
+    let (head, early) = match read_head(&mut stream) {
+        Ok(read) => read,
+        Err(status) => {
+            if let Some(status) = status {
+                let _ = stream.set_write_timeout(Some(LATE_WRITE));
+                answer(&mut stream, shared.port, &refusal(status));
+            }
+            return;
+        }
     };
     let decision = match parse(&head) {
         Some(r) => decide(shared, &r),
-        None => Decision::Reply(refusal("400 Bad Request")),
+        None => Decision::Reply(refusal(BAD_REQUEST)),
     };
     match decision {
-        Decision::Reply(reply) => {
-            let _ = send(&mut stream, shared.port, &reply);
-            let _ = stream.shutdown(Shutdown::Write);
-            // So that unread input does not turn the close into a reset that loses the reply.
-            let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
-            let mut sink = [0u8; 1024];
-            for _ in 0..16 {
-                if !stream.read(&mut sink).is_ok_and(|n| n > 0) {
-                    break;
-                }
-            }
-        }
+        Decision::Reply(reply) => answer(&mut stream, shared.port, &reply),
         Decision::Upgrade(accept) => {
             let sent = write!(
                 stream,

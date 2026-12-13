@@ -23,6 +23,9 @@ read.
 
 RFC 6455 10.7 (invalid data) was read with `rfc_read` on 2026-12-12 for the `h.hostile` row.
 
+For the error replies to a request head, read with `rfc_read` on 2026-12-12: RFC 6455 4.2.1 and 10.4, RFC 9110 15.5.1
+(400) and 15.5.9 (408), and RFC 6585 5 (431).
+
 ## Browser security
 
 | Source | Label | Used for |

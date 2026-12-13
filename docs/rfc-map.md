@@ -8,6 +8,8 @@ Checked through the `primarysource` `rfc_*` tools on 2026-12-06.
 | 6454 | The Web Origin Concept | Proposed Standard, current | 7.3 | the `Origin` field |
 | 8441 | Bootstrapping WebSockets with HTTP/2 | Proposed Standard, current; updates 6455 | 5 | not used: loopback HTTP/1.1 |
 | 9220 | Bootstrapping WebSockets with HTTP/3 | Proposed Standard, current | abstract and outline only (`rfc_info` and the section 3 read returned tool errors) | not used |
+| 9110 | HTTP Semantics | Internet Standard, current | 15.5.1, 15.5.9 (2026-12-12) | 400 and 408 |
+| 6585 | Additional HTTP Status Codes | Proposed Standard, current | 5 (2026-12-12) | 431 |
 | 7692 | Compression Extensions for WebSocket | Proposed Standard, current | `rfc_info` only | not negotiated |
 
 Read by the implementation's author, not at this scaffold (`sources.md`): RFC 6455 1.3, 5.1, 7.4.1; RFC 3174 4 to 6.1;

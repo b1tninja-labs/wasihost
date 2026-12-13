@@ -2,8 +2,9 @@
 
 mod common;
 
-use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::io::{ErrorKind, Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use common::{Client, KEY, LONG, host, http, upgrade_request};
@@ -54,6 +55,20 @@ fn ws_handshake() {
         assert_ne!(request, good);
         let (got, reply) = http(addr, &request);
         assert_eq!(got, status, "{request}");
+        assert!(!reply.contains("Sec-WebSocket-Accept"), "{reply}");
+    }
+    // A head that is not UTF-8, and one cut short by a client that has no more to send.
+    let mut not_utf8 = good.clone().into_bytes();
+    not_utf8.truncate(good.len() - 2);
+    not_utf8.extend_from_slice(b"X: \xFF\r\n\r\n");
+    for request in [&not_utf8[..], &good.as_bytes()[..good.len() - 2]] {
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(LONG)).unwrap();
+        s.write_all(request).unwrap();
+        s.shutdown(Shutdown::Write).unwrap();
+        let mut reply = String::new();
+        s.read_to_string(&mut reply).unwrap();
+        assert!(reply.starts_with("HTTP/1.1 400 "), "{reply:?}");
         assert!(!reply.contains("Sec-WebSocket-Accept"), "{reply}");
     }
 }
@@ -159,28 +174,60 @@ fn ws_limits() {
     c.send_raw(&[0x82, 0xFF, 0, 0, 0, 1, 0, 0, 0, 0]);
     assert_eq!(c.closed_with(), ws::TOO_BIG);
 
-    // A request head over the bound is not served.
-    let head = |pad: usize| {
-        format!(
-            "GET /{}/wasihost.js HTTP/1.1\r\nHost: {addr}\r\nX: {}\r\n\r\n",
-            running.token(),
-            "a".repeat(pad)
-        )
+    // A request head over the bound of 8 KiB is refused, to the octet.
+    let head = |length: usize| {
+        let start = format!(
+            "GET /{}/wasihost.js HTTP/1.1\r\nHost: {addr}\r\nX: ",
+            running.token()
+        );
+        let pad = "a".repeat(length - start.len() - 4);
+        format!("{start}{pad}\r\n\r\n")
     };
-    assert_eq!(http(addr, &head(4000)).0, 200);
-    assert_eq!(http(addr, &head(20_000)).0, 0);
+    // In two parts, so that a read ends short of the bound and the next one could pass it.
+    // The last is far more than is read.
+    for (length, status) in [(8192, "200"), (8193, "431"), (40_000, "431")] {
+        let request = head(length);
+        assert_eq!(request.len(), length);
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(LONG)).unwrap();
+        s.write_all(&request.as_bytes()[..8100]).unwrap();
+        thread::sleep(Duration::from_millis(200));
+        s.write_all(&request.as_bytes()[8100..]).unwrap();
+        let mut reply = Vec::new();
+        s.read_to_end(&mut reply).unwrap();
+        let reply = String::from_utf8_lossy(&reply);
+        assert_eq!(reply.get(9..12), Some(status), "{length}");
+    }
 
-    // Nor is one that does not finish in time (five seconds).
+    // A head that does not finish in time (five seconds) is refused too, however it trickles in.
     let mut s = TcpStream::connect(addr).unwrap();
-    s.set_read_timeout(Some(LONG)).unwrap();
-    s.write_all(b"GET / HTTP/1.1\r\n").unwrap();
+    s.set_read_timeout(Some(Duration::from_millis(150)))
+        .unwrap();
+    s.write_all(b"GET / HTTP/1.1\r\nX: ").unwrap();
     let start = Instant::now();
-    assert_eq!(s.read(&mut [0u8; 16]).ok(), Some(0), "closed, not served");
+    let (mut reply, mut chunk) = (Vec::new(), [0u8; 1024]);
+    loop {
+        assert!(start.elapsed() < Duration::from_secs(15), "not refused");
+        let _ = s.write_all(b"a");
+        match s.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => reply.extend_from_slice(&chunk[..n]),
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            Err(e) => panic!("{e}"),
+        }
+    }
     let waited = start.elapsed();
-    assert!(
-        waited > Duration::from_secs(3) && waited < Duration::from_secs(15),
-        "{waited:?}"
-    );
+    assert!(reply.starts_with(b"HTTP/1.1 408 "), "{reply:?}");
+    assert!(waited > Duration::from_secs(3), "{waited:?}");
+    // And the connection is soon let go, though the client goes on sending: a write then fails.
+    let refused = Instant::now();
+    while s.write_all(b"a").is_ok() {
+        assert!(
+            refused.elapsed() < Duration::from_millis(1500),
+            "still held"
+        );
+        thread::sleep(Duration::from_millis(150));
+    }
 }
 
 #[test]
