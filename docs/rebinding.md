@@ -238,17 +238,17 @@ It differs from point 4 of the recommendation: **the descriptor table and errno 
 kernel**, because exporting functions from a Rust module needs `#[unsafe(no_mangle)]`, which the lint table forbids
 (`ROADMAP.md`, D5). So there is a second, small codec, and no `cargo test` for the shim.
 
-The release build declares these 18 imports of `wasi_snapshot_preview1` (and no other import):
+The release build declares these 19 imports of `wasi_snapshot_preview1` (and no other import):
 
 | Import | Here |
 |---|---|
-| `args_sizes_get`, `args_get`, `environ_sizes_get`, `environ_get`, `clock_time_get`, `proc_exit` | implemented in the page |
+| `args_sizes_get`, `args_get`, `environ_sizes_get`, `environ_get`, `clock_time_get`, `random_get`, `proc_exit` | implemented in the page |
 | `fd_write` | implemented: standard output and error only; anything else `badf` |
 | `fd_prestat_get`, `fd_prestat_dir_name`, `fd_fdstat_get`, `fd_filestat_get`, `fd_close` | implemented over the descriptor table |
 | `path_open`, `path_filestat_get`, `fd_read` | implemented: they wait for `fs.read` (stat and read) |
 | `path_create_directory`, `path_rename`, `path_unlink_file` | stubbed: `rofs` |
 
-None is missing. `random_get` is also implemented though this program does not ask for it. Every other preview1 function
+None is missing. Every other preview1 function
 a program declares is stubbed: `rofs` for those that would change the directory, `nosys` for the rest, so seeking,
 listing a directory (`fd_readdir`) and sleeping (`poll_oneoff`) do not work yet.
 
