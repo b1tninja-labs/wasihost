@@ -12,8 +12,10 @@
 //!
 //! No request line, path or header is logged.
 
+use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::server::{GLUE, Shared};
@@ -193,15 +195,21 @@ fn asset(shared: &Shared, name: &str) -> Reply {
         .static_dir
         .as_deref()
         .and_then(|root| safepath::resolve(root, name).ok())
-        .filter(|p| {
-            p.metadata()
-                .is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE)
-        })
-        .and_then(|p| std::fs::read(p).ok());
+        .filter(|p| p.is_file())
+        .and_then(|p| read_capped(&p, MAX_FILE));
     match found {
         Some(body) => ok(content_type(name), body),
         None => refusal("404 Not Found"),
     }
+}
+
+/// The whole file, or nothing when it is longer than `most`: the bound holds on what is read, so a file that grows
+/// while it is being read cannot pass it.
+fn read_capped(path: &Path, most: u64) -> Option<Vec<u8>> {
+    let mut body = Vec::new();
+    let file = File::open(path).ok()?;
+    file.take(most + 1).read_to_end(&mut body).ok()?;
+    (body.len() as u64 <= most).then_some(body)
 }
 
 enum Decision {
@@ -315,5 +323,20 @@ pub(crate) fn serve(mut stream: TcpStream, shared: &Shared) {
                 session::run(stream, &early, shared);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_static_file_is_read_no_further_than_the_bound() {
+        let p = std::env::temp_dir().join(format!("wasihost-capped-{}", std::process::id()));
+        std::fs::write(&p, b"12345").unwrap();
+        let (within, over) = (read_capped(&p, 5), read_capped(&p, 4));
+        std::fs::remove_file(&p).unwrap();
+        assert_eq!(within.as_deref(), Some(&b"12345"[..]));
+        assert_eq!(over, None);
     }
 }

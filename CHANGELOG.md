@@ -26,3 +26,4 @@
   written to a target is joined, so that small messages cost no more than their octets.
 - Fixed: the `Debug` output of `wasihost_client::Event`, `ws::Incoming`, `ws::Decoder` and `proto::Reader` showed
   payload octets; it shows lengths.
+- Fixed: a static file that grows while it is served can no longer pass the 64 MiB bound.
