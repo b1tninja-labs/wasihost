@@ -7,8 +7,10 @@
 //! * a path that does not start with the run's token;
 //! * any method but `GET`, a request body, a head over [`MAX_HEAD`] octets or one that takes over five seconds.
 //!
-//! Each is answered with an HTTP error and no upgrade. A head that is too long gets 431, one that takes too long 408, and
-//! one that is cut short or is not UTF-8 gets 400. Only a connection that is already broken is closed without a reply.
+//! Each is answered with an HTTP error and no upgrade. A head that is too long gets 431, one that takes too long 408,
+//! one that is cut short or is not UTF-8 gets 400, and an admitted one for which there is no place 503. A connection that
+//! is already broken is closed without a reply, and so is one that is not admitted when newer ones need its room
+//! (`gate`).
 //!
 //! No request line, path or header is logged.
 
@@ -23,13 +25,11 @@ use crate::{safepath, session, sha1};
 pub(crate) const MAX_HEAD: usize = 8 * 1024;
 /// The largest static file served.
 const MAX_FILE: u64 = 64 << 20;
-const READ_BUDGET: Duration = Duration::from_secs(5);
-/// How long one write of the reply to a head that was not taken may block: the time for the handshake may be spent.
-const LATE_WRITE: Duration = Duration::from_secs(1);
+pub(crate) const READ_BUDGET: Duration = Duration::from_secs(5);
 /// How long, in all, unread input is taken after a reply.
-const DRAIN_BUDGET: Duration = Duration::from_millis(200);
+pub(crate) const DRAIN_BUDGET: Duration = Duration::from_millis(200);
 
-struct Request {
+pub(crate) struct Request {
     method: String,
     path: String,
     headers: Vec<(String, String)>,
@@ -86,37 +86,44 @@ fn parse(head: &str) -> Option<Request> {
 }
 
 const BAD_REQUEST: &str = "400 Bad Request";
-const TIMED_OUT: &str = "408 Request Timeout";
+pub(crate) const TIMED_OUT: &str = "408 Request Timeout";
 const HEAD_TOO_LARGE: &str = "431 Request Header Fields Too Large";
+pub(crate) const UNAVAILABLE: &str = "503 Service Unavailable";
 
-/// The head and whatever followed it, or the status that refuses it: none when the connection is broken.
-fn read_head(stream: &mut TcpStream) -> Result<(String, Vec<u8>), Option<&'static str>> {
-    let deadline = Instant::now() + READ_BUDGET;
-    let mut buf = Vec::new();
+/// What has arrived of a request head.
+pub(crate) enum Head {
+    /// Not the end of it yet.
+    Partial,
+    /// The request and whatever followed it.
+    Whole(Request, Vec<u8>),
+    /// Refused with this status.
+    Refused(&'static str),
+    /// The connection is broken: there is no one to answer.
+    Broken,
+}
+
+/// Takes into `buf` what a stream that does not block has for the head.
+pub(crate) fn read_head(stream: &mut TcpStream, buf: &mut Vec<u8>) -> Head {
     let mut chunk = [0u8; 1024];
     loop {
         if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
             let rest = buf.split_off(end + 4);
-            let head = String::from_utf8(buf).map_err(|_| Some(BAD_REQUEST))?;
-            return Ok((head, rest));
+            return match std::str::from_utf8(buf).ok().and_then(parse) {
+                Some(request) => Head::Whole(request, rest),
+                None => Head::Refused(BAD_REQUEST),
+            };
         }
         // No read goes past the bound, so no head longer than it is ever complete.
         let room = chunk.len().min(MAX_HEAD - buf.len());
         if room == 0 {
-            return Err(Some(HEAD_TOO_LARGE));
+            return Head::Refused(HEAD_TOO_LARGE);
         }
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(Some(TIMED_OUT));
-        }
-        stream.set_read_timeout(Some(left)).map_err(|_| None)?;
         match stream.read(&mut chunk[..room]) {
-            Ok(0) => return Err(Some(BAD_REQUEST)),
+            Ok(0) => return Head::Refused(BAD_REQUEST),
             Ok(n) => buf.extend_from_slice(&chunk[..n]),
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                return Err(Some(TIMED_OUT));
-            }
-            Err(_) => return Err(None),
+            Err(e) if e.kind() == ErrorKind::WouldBlock => return Head::Partial,
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(_) => return Head::Broken,
         }
     }
 }
@@ -151,7 +158,7 @@ fn refusal(status: &'static str) -> Reply {
     }
 }
 
-fn send(stream: &mut TcpStream, port: u16, r: &Reply) -> io::Result<()> {
+fn send(stream: &mut impl Write, port: u16, r: &Reply) -> io::Result<()> {
     // `wasm-unsafe-eval` is what lets a page compile WebAssembly; nothing inline and nothing from elsewhere runs.
     write!(
         stream,
@@ -231,38 +238,62 @@ fn websocket(r: &Request) -> Decision {
     Decision::Upgrade(sha1::accept_value(key))
 }
 
-fn decide(shared: &Shared, r: &Request) -> Decision {
+/// The octets of an empty reply that refuses.
+pub(crate) fn refusal_octets(port: u16, status: &'static str) -> Vec<u8> {
+    let mut octets = Vec::new();
+    // Writing to a `Vec` does not fail.
+    let _ = send(&mut octets, port, &refusal(status));
+    octets
+}
+
+/// A request that showed the run's token to the right `Host`, from no foreign `Origin`.
+pub(crate) struct Admitted {
+    request: Request,
+    same_origin: bool,
+}
+
+/// Who is served, decided from the head alone, or the status that refuses it.
+pub(crate) fn admit(shared: &Shared, request: Request) -> Result<Admitted, &'static str> {
     let port = shared.port;
-    let host = r.header("host").filter(|h| {
+    let host = request.header("host").filter(|h| {
         h.eq_ignore_ascii_case(&std::format!("127.0.0.1:{port}"))
             || h.eq_ignore_ascii_case(&std::format!("localhost:{port}"))
     });
     let Some(host) = host else {
-        return Decision::Reply(refusal("403 Forbidden"));
+        return Err("403 Forbidden");
     };
-    let same_origin = r
+    let same_origin = request
         .header("origin")
         .is_some_and(|o| o.eq_ignore_ascii_case(&std::format!("http://{host}")));
-    if r.has("origin") && !same_origin {
-        return Decision::Reply(refusal("403 Forbidden"));
+    if request.has("origin") && !same_origin {
+        return Err("403 Forbidden");
     }
-    let rest = r.path[1..]
+    let token = request.path[1..]
         .split_once('/')
-        .filter(|(t, _)| same(t.as_bytes(), shared.token.as_bytes()))
-        .map(|(_, rest)| rest);
-    let Some(rest) = rest else {
-        return Decision::Reply(refusal("404 Not Found"));
-    };
+        .is_some_and(|(t, _)| same(t.as_bytes(), shared.token.as_bytes()));
+    if !token {
+        return Err("404 Not Found");
+    }
+    Ok(Admitted {
+        request,
+        same_origin,
+    })
+}
+
+fn decide(shared: &Shared, admitted: &Admitted) -> Decision {
+    let r = &admitted.request;
+    // After the slash, the token and the slash.
+    let rest = &r.path[shared.token.len() + 2..];
     if r.method != "GET"
         || r.has("transfer-encoding")
         || (r.has("content-length") && r.header("content-length") != Some("0"))
     {
-        return Decision::Reply(refusal("400 Bad Request"));
+        return Decision::Reply(refusal(BAD_REQUEST));
     }
     if rest != "ws" {
         return Decision::Reply(asset(shared, rest));
     }
-    if !same_origin {
+    if !admitted.same_origin {
         return Decision::Reply(refusal("403 Forbidden"));
     }
     websocket(r)
@@ -287,23 +318,10 @@ fn answer(stream: &mut TcpStream, port: u16, reply: &Reply) {
     }
 }
 
-pub(crate) fn serve(mut stream: TcpStream, shared: &Shared) {
+/// Answers an admitted request, and runs the session when it asked for one. The stream blocks.
+pub(crate) fn serve(mut stream: TcpStream, shared: &Shared, admitted: &Admitted, early: &[u8]) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
-    let (head, early) = match read_head(&mut stream) {
-        Ok(read) => read,
-        Err(status) => {
-            if let Some(status) = status {
-                let _ = stream.set_write_timeout(Some(LATE_WRITE));
-                answer(&mut stream, shared.port, &refusal(status));
-            }
-            return;
-        }
-    };
-    let decision = match parse(&head) {
-        Some(r) => decide(shared, &r),
-        None => Decision::Reply(refusal(BAD_REQUEST)),
-    };
-    match decision {
+    match decide(shared, admitted) {
         Decision::Reply(reply) => answer(&mut stream, shared.port, &reply),
         Decision::Upgrade(accept) => {
             let sent = write!(
@@ -312,7 +330,7 @@ pub(crate) fn serve(mut stream: TcpStream, shared: &Shared) {
                  Sec-WebSocket-Accept: {accept}\r\n\r\n"
             );
             if sent.is_ok() && stream.set_read_timeout(None).is_ok() {
-                session::run(stream, &early, shared);
+                session::run(stream, early, shared);
             }
         }
     }

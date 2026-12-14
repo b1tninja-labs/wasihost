@@ -61,6 +61,21 @@ an allowed app page that has been compromised (it must not reach anything outsid
 Not answered: an attacker with the user's own privileges, who can read the token from the process or simply open the
 sockets.
 
+**Exhaustion by a local process without the token** is answered only in part (`ROADMAP.md`, `adm.starve`). A
+connection that has not shown the token holds no thread and none of the 32 places of admitted ones; 32 such connections
+are held, and a newer one ends the oldest. So connections held open, or reopened now and then, starve nobody. A process
+that connects as fast as it can still has these:
+
+- a connection whose request has not arrived by the time 32 newer ones have been accepted is ended. Under a flood that
+  is a very short time: a client that sends at once is likely to get through, one that waits (a browser's spare
+  connection, opened ahead of use) is not, and nothing guarantees either;
+- the listener's backlog is the operating system's and the host cannot reserve any of it: a connection may be delayed or
+  refused before the host sees it;
+- the accepting thread is kept busy, and the machine's processor time and local ports are used up, which no design of the
+  host changes.
+
+A holder of the token can use all 32 admitted places; how they are shared among pages is D7.
+
 ## Where the implementation is
 
 Here, since 2026-12-06. It was written as a tool in `rdpkit`, under an earlier working name, and moved into the three

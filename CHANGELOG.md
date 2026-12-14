@@ -26,3 +26,7 @@
   written to a target is joined, so that small messages cost no more than their octets.
 - Fixed: the `Debug` output of `wasihost_client::Event`, `ws::Incoming`, `ws::Decoder` and `proto::Reader` showed
   payload octets; it shows lengths.
+- Fixed: a local process without the token could hold all 32 connection places with silent connections, so that the
+  person's own request was cut off. Only a connection that showed the token takes one of those places (`MAX_CONNECTIONS`,
+  503 when all are taken) and gets a thread. The others are read by the accepting thread, at most `MAX_PENDING` (32) of
+  them, and a newer one ends the oldest. `PLAN.md` "Threats" says what a fast reconnecting process can still do.

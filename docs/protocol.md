@@ -57,7 +57,8 @@ Error codes: 1 protocol, 2 version, 3 unknown capability, 4 not granted, 5 bad r
 - **Close and cancel.** `Close` ends a channel from either side. A `Close` before `Opened` cancels the open.
 - **Errors.** A code and fixed text that says nothing about the host.
 
-Bounds: 32 KiB per payload, 64 KiB per message, 16 channels per connection, 32 connections.
+Bounds: 32 KiB per payload, 64 KiB per message, 16 channels per connection, 32 admitted connections (503 beyond that) and
+32 that have not yet shown the token (a newer one ends the oldest).
 
 ## Capabilities
 

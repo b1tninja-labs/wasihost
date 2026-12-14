@@ -20,6 +20,7 @@
 
 mod cap;
 mod capability;
+mod gate;
 mod http;
 pub mod safepath;
 mod server;
@@ -29,5 +30,5 @@ pub mod ws;
 
 pub use cap::{FsRead, LIST, READ, STAT, TcpConnect};
 pub use capability::{Capability, Channel, Fault, Sink};
-pub use server::{Host, MAX_CONNECTIONS, Running};
+pub use server::{Host, MAX_CONNECTIONS, MAX_PENDING, Running};
 pub use wasihost_proto as proto;

@@ -4,15 +4,17 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
 
 use crate::capability::Capability;
-use crate::http;
+use crate::gate;
 
-/// The most connections served at once, pages and sockets together.
+/// The most admitted connections served at once, pages and sockets together: those whose request showed the run's token.
 pub const MAX_CONNECTIONS: usize = 32;
+
+/// The most connections held that have not been admitted. A newer one ends the oldest, or one already refused.
+pub const MAX_PENDING: usize = 32;
 
 /// The glue script, served as `wasihost.js`.
 pub(crate) const GLUE: &str = include_str!("../js/wasihost.js");
@@ -104,7 +106,7 @@ impl Host {
         let stop = Arc::new(AtomicBool::new(false));
         let accept = {
             let (shared, stop) = (Arc::clone(&shared), Arc::clone(&stop));
-            thread::spawn(move || accept(&listener, &shared, &stop))
+            thread::spawn(move || gate::run(&listener, &shared, &stop))
         };
         Ok(Running {
             addr,
@@ -115,38 +117,8 @@ impl Host {
     }
 }
 
-struct Slot(Arc<AtomicUsize>);
-
-impl Drop for Slot {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-fn accept(listener: &TcpListener, shared: &Arc<Shared>, stop: &AtomicBool) {
-    let busy = Arc::new(AtomicUsize::new(0));
-    for stream in listener.incoming() {
-        if stop.load(Ordering::SeqCst) {
-            return;
-        }
-        let Ok(stream) = stream else {
-            thread::sleep(Duration::from_millis(50));
-            continue;
-        };
-        let full = busy.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS;
-        let slot = Slot(Arc::clone(&busy));
-        if full {
-            continue;
-        }
-        let shared = Arc::clone(shared);
-        thread::spawn(move || {
-            let _slot = slot;
-            http::serve(stream, &shared);
-        });
-    }
-}
-
-/// A running host. Dropping it stops accepting; open connections end when their peers do.
+/// A running host. Dropping it stops accepting and ends the connections that are not admitted; admitted ones end when
+/// their peers do.
 pub struct Running {
     addr: SocketAddr,
     shared: Arc<Shared>,
