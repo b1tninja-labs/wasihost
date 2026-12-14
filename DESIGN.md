@@ -82,4 +82,6 @@ through `Sink`. Neither is built, since no capability needs it; the wire format 
   host then blocks on its socket and drops the connection after the write timeout.
 * No per-capability rate limit.
 * One idle timeout only (the HTTP head); an open WebSocket may stay idle.
+* The accepting thread looks at connections that have not shown the token every 2 ms while there are any: `std` has no
+  way to wait for several sockets (`crates/wasihost/src/gate.rs`).
 * No program of its own: an application builds its host from the library (`rdpkit`'s `tools/rdpweb/host`).

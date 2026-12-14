@@ -184,7 +184,7 @@ fn direction_ended(ended: &AtomicUsize, sink: &Sink) {
 /// Writes all of `data`. Once the channel is closed, no write starts after `deadline`, which the first look at a
 /// closed channel sets.
 fn write(
-    writer: &mut TcpStream,
+    mut writer: &TcpStream,
     mut data: &[u8],
     sink: &Sink,
     deadline: &mut Option<Instant>,
@@ -206,12 +206,12 @@ fn write(
 }
 
 /// From the client to the socket, until the channel is dropped.
-fn upward(mut writer: TcpStream, queue: &Queue, sink: &Sink, ended: &AtomicUsize) {
+fn upward(writer: &TcpStream, queue: &Queue, sink: &Sink, ended: &AtomicUsize) {
     let mut deadline = None;
     while let Some(up) = queue.take() {
         let done = match up {
             Up::Data(data) => data.chunks(MAX_DATA).try_for_each(|chunk| {
-                write(&mut writer, chunk, sink, &mut deadline).map(|()| sink.grant(chunk.len()))
+                write(writer, chunk, sink, &mut deadline).map(|()| sink.grant(chunk.len()))
             }),
             Up::End => writer
                 .shutdown(Shutdown::Write)
@@ -241,7 +241,7 @@ fn only_waited(e: &io::Error) -> bool {
 }
 
 /// From the socket to the client, until the target ends, the connection breaks or the channel is closed.
-fn downward(reader: &mut TcpStream, sink: &Sink, ended: &AtomicUsize) {
+fn downward(mut reader: &TcpStream, sink: &Sink, ended: &AtomicUsize) {
     let mut chunk = std::vec![0u8; 16 * 1024];
     loop {
         // It looks before it reads, so that only a look ever times out: a look takes nothing from the stream, and on
@@ -275,10 +275,10 @@ fn downward(reader: &mut TcpStream, sink: &Sink, ended: &AtomicUsize) {
     direction_ended(ended, sink);
 }
 
-fn run(target: &str, attempt: Place, places: &Places, sink: &Sink, queue: Arc<Queue>) {
+fn run(target: &str, attempt: Place, places: &Places, sink: &Sink, queue: &Arc<Queue>) {
     let connected = connect(target);
     drop(attempt);
-    let Some(mut reader) = connected else {
+    let Some(reader) = connected else {
         sink.fail(failed());
         return;
     };
@@ -287,10 +287,10 @@ fn run(target: &str, attempt: Place, places: &Places, sink: &Sink, queue: Arc<Qu
         sink.fail(failed());
         return;
     }
-    let Ok(writer) = reader.try_clone() else {
-        sink.fail(failed());
-        return;
-    };
+    // One socket for both threads, not a duplicate of its handle: on Windows, a duplicate of a socket that
+    // `connect_timeout` made now and then says it is not connected, so that `shutdown` on it fails.
+    let reader = Arc::new(reader);
+    let writer = Arc::clone(&reader);
     let _ = writer.set_write_timeout(Some(WRITE_TIMEOUT));
     if sink.is_closed() {
         return;
@@ -298,12 +298,12 @@ fn run(target: &str, attempt: Place, places: &Places, sink: &Sink, queue: Arc<Qu
     sink.opened();
     let ended = Arc::new(AtomicUsize::new(0));
     let (up, up_ended) = (sink.clone(), Arc::clone(&ended));
-    let (writers, waiting) = (Arc::clone(places), Arc::clone(&queue));
+    let (writers, waiting) = (Arc::clone(places), Arc::clone(queue));
     thread::spawn(move || {
         let _places = writers;
-        upward(writer, &waiting, &up, &up_ended);
+        upward(&writer, &waiting, &up, &up_ended);
     });
-    downward(&mut reader, sink, &ended);
+    downward(&reader, sink, &ended);
     // The host may have closed the channel, and the session drops it only at a later message: tell the writer now.
     if sink.is_closed() {
         queue.put(|w| w.closed = true);
@@ -344,7 +344,7 @@ impl Capability for TcpConnect {
             queue: Arc::clone(&queue),
             sink: sink.clone(),
         };
-        thread::spawn(move || run(&target, attempt, &places, &sink, queue));
+        thread::spawn(move || run(&target, attempt, &places, &sink, &queue));
         Ok(Box::new(channel))
     }
 }
@@ -447,7 +447,7 @@ mod tests {
         sink.end();
         let (done, finished) = mpsc::channel();
         thread::spawn(move || {
-            upward(writer, &queue, &sink, &AtomicUsize::new(0));
+            upward(&writer, &queue, &sink, &AtomicUsize::new(0));
             let _ = done.send(());
         });
         finished
@@ -512,7 +512,7 @@ mod tests {
         }
         channel.end().unwrap();
         let up = sink.clone();
-        thread::spawn(move || upward(writer, &queue, &up, &AtomicUsize::new(0)));
+        thread::spawn(move || upward(&writer, &queue, &up, &AtomicUsize::new(0)));
         let mut heard = Vec::new();
         server.read_to_end(&mut heard).unwrap();
         assert_eq!(heard, std::vec![5u8; 1000]);

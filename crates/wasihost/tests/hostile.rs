@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use common::{Client, Dir, LONG, echo, host, open_message, upgrade_request};
 use wasihost::proto::{Code, MAX_CHANNELS, Message, VERSION};
-use wasihost::{FsRead, MAX_CONNECTIONS, Running, TcpConnect, ws};
+use wasihost::{FsRead, MAX_PENDING, Running, TcpConnect, ws};
 
 static PANICS: AtomicUsize = AtomicUsize::new(0);
 
@@ -191,10 +191,10 @@ fn protocol(running: &Running, noise: &mut Noise, target: &str) {
 
 fn connection_flood(running: &Running) {
     let addr = running.addr();
-    let flood: Vec<TcpStream> = (0..MAX_CONNECTIONS * 4)
+    let flood: Vec<TcpStream> = (0..MAX_PENDING * 4)
         .map(|_| TcpStream::connect(addr).unwrap())
         .collect();
-    // Those over the bound are closed at once, not queued and not given a thread until the time limit.
+    // The oldest are closed as the newer ones arrive, not queued and not held until the time limit.
     let mut kept = 0;
     for mut s in &flood {
         s.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
@@ -210,9 +210,9 @@ fn connection_flood(running: &Running) {
             Err(_) => {}
         }
     }
-    assert!(kept <= MAX_CONNECTIONS, "{kept} connections held");
+    assert!(kept <= MAX_PENDING, "{kept} connections held");
     drop(flood);
-    // The slots come back.
+    // The places come back.
     let deadline = Instant::now() + LONG;
     let path = format!("/{}/wasihost.js", running.token());
     let request = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\n\r\n");

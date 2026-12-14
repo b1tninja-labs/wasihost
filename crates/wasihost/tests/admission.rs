@@ -2,10 +2,12 @@
 
 mod common;
 
-use std::net::{IpAddr, Ipv4Addr};
+use std::io::{ErrorKind, Read};
+use std::net::{IpAddr, Ipv4Addr, TcpStream};
+use std::time::Duration;
 
-use common::{Dir, host, http, upgrade_request};
-use wasihost::Running;
+use common::{Client, Dir, LONG, host, http, upgrade_request};
+use wasihost::{MAX_CONNECTIONS, MAX_PENDING, Running, ws};
 
 fn get(running: &Running, path: &str, host: &str, extra: &str) -> (u16, String) {
     let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n{extra}\r\n");
@@ -72,6 +74,54 @@ fn adm_origin() {
     let page = format!("/{}/wasihost.js", running.token());
     let foreign = "Origin: http://evil.example\r\n";
     assert_eq!(get(&running, &page, &here, foreign).0, 403);
+}
+
+/// Whether the host ends a connection that has sent nothing within `wait`, which is under the time a head is given.
+fn ended(mut stream: &TcpStream, wait: Duration) -> bool {
+    stream.set_read_timeout(Some(wait)).unwrap();
+    match stream.read(&mut [0u8]) {
+        Ok(n) => n == 0,
+        Err(e) => !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut),
+    }
+}
+
+#[test]
+fn adm_starve() {
+    let running = host().start(0).unwrap();
+    let here = running.addr().to_string();
+    let silent = |_| TcpStream::connect(running.addr()).unwrap();
+    // More connections than are served or held, none of which shows the token or anything else.
+    let idle: Vec<TcpStream> = (0..MAX_CONNECTIONS + 8).map(silent).collect();
+    let page = format!("/{}/wasihost.js", running.token());
+    assert_eq!(get(&running, &page, &here, "").0, 200);
+    let mut session = Client::greeted(&running);
+
+    // What has not shown the token is bounded: of one more than that, the oldest is ended and the next is not.
+    let newer: Vec<TcpStream> = (0..=MAX_PENDING).map(silent).collect();
+    assert!(ended(&newer[0], Duration::from_secs(2)), "not bounded");
+    assert!(!ended(&newer[1], Duration::from_millis(200)), "ended early");
+    // And none of them touches what was admitted.
+    session.send_raw(&ws::client_frame(true, ws::PING, [1, 2, 3, 4], b"p"));
+    assert_eq!(session.frame(), Some((ws::PONG, b"p".to_vec())));
+    drop(idle);
+}
+
+#[test]
+fn admitted_connections_are_bounded() {
+    let running = host().start(0).unwrap();
+    let here = running.addr().to_string();
+    let mut sessions: Vec<Client> = (0..MAX_CONNECTIONS)
+        .map(|_| Client::connect(&running))
+        .collect();
+    let page = format!("/{}/wasihost.js", running.token());
+    assert_eq!(get(&running, &page, &here, "").0, 503);
+    // The place of one that ends comes back.
+    sessions.pop();
+    let start = std::time::Instant::now();
+    while get(&running, &page, &here, "").0 != 200 {
+        assert!(start.elapsed() < LONG, "the place did not come back");
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 // Part of `adm.token`, which stays open: constant-time comparison and the caller's randomness have no test.

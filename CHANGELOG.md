@@ -30,3 +30,9 @@
 - Fixed (Windows): a healthy `tcp.connect` channel could fail with "the connection failed" when data arrived as the
   100 ms look timed out (os error 997).
 - Fixed: a channel the host closed kept its writer thread and its place until the client's next message about it.
+- Fixed: a local process without the token could hold all 32 connection places with silent connections, so that the
+  person's own request was cut off. Only a connection that showed the token takes one of those places (`MAX_CONNECTIONS`,
+  503 when all are taken) and gets a thread. The others are read by the accepting thread, at most `MAX_PENDING` (32) of
+  them, and a newer one ends the oldest. `PLAN.md` "Threats" says what a fast reconnecting process can still do.
+- Fixed (Windows): ending the client's direction of a `tcp.connect` channel could fail with "the connection failed":
+  `shutdown` on a duplicate of a freshly connected socket now and then says it is not connected.

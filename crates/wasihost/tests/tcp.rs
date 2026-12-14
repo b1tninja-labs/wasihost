@@ -232,3 +232,28 @@ fn what_was_sent_before_a_close_still_arrives_and_the_socket_ends() {
     c.send(&Message::Close { channel: 1 });
     assert_eq!(rx.recv_timeout(LONG).unwrap(), 4 * MAX_DATA);
 }
+
+#[test]
+fn a_channel_ended_as_soon_as_it_opens_ends_in_order() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    let running = host()
+        .capability(TcpConnect::new(vec![addr.clone()]))
+        .start(0)
+        .unwrap();
+    let mut c = Client::greeted(&running);
+    // Many times: what this guards against struck only some of the connections.
+    for channel in 1..=16 {
+        assert!(matches!(
+            c.open(channel, "tcp.connect", addr.as_bytes()),
+            Message::Opened { .. }
+        ));
+        c.send(&Message::End { channel });
+        let (mut server, _) = l.accept().unwrap();
+        server.set_read_timeout(Some(LONG)).unwrap();
+        assert_eq!(server.read_to_end(&mut Vec::new()).unwrap(), 0);
+        drop(server);
+        assert_eq!(c.message(), Message::End { channel }, "channel {channel}");
+        assert_eq!(c.message(), Message::Close { channel });
+    }
+}
