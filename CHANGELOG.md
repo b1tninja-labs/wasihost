@@ -27,3 +27,6 @@
 - Fixed: the `Debug` output of `wasihost_client::Event`, `ws::Incoming`, `ws::Decoder` and `proto::Reader` showed
   payload octets; it shows lengths.
 - Fixed: a static file that grows while it is served can no longer pass the 64 MiB bound.
+- Fixed (Windows): a healthy `tcp.connect` channel could fail with "the connection failed" when data arrived as the
+  100 ms look timed out (os error 997).
+- Fixed: a channel the host closed kept its writer thread and its place until the client's next message about it.

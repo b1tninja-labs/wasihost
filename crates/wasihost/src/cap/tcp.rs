@@ -221,14 +221,23 @@ fn upward(mut writer: TcpStream, queue: &Queue, sink: &Sink, ended: &AtomicUsize
             sink.fail(failed());
             break;
         }
+        // The client's end was the second one: nothing more comes.
+        if sink.is_closed() && queue.lock().data.is_empty() {
+            break;
+        }
     }
     let _ = writer.shutdown(Shutdown::Both);
 }
 
+/// Windows' `ERROR_IO_PENDING`, which a look now and then gives when data arrives as its time runs out.
+const IO_PENDING: i32 = 997;
+
 /// Whether a read gave up only because its time passed. Elsewhere than on Windows a timed out connection is a
 /// different error from a timed out read, and must stay a failure.
 fn only_waited(e: &io::Error) -> bool {
-    e.kind() == ErrorKind::WouldBlock || (cfg!(windows) && e.kind() == ErrorKind::TimedOut)
+    e.kind() == ErrorKind::WouldBlock
+        || (cfg!(windows)
+            && (e.kind() == ErrorKind::TimedOut || e.raw_os_error() == Some(IO_PENDING)))
 }
 
 /// From the socket to the client, until the target ends, the connection breaks or the channel is closed.
@@ -236,7 +245,8 @@ fn downward(reader: &mut TcpStream, sink: &Sink, ended: &AtomicUsize) {
     let mut chunk = std::vec![0u8; 16 * 1024];
     loop {
         // It looks before it reads, so that only a look ever times out: a look takes nothing from the stream, and on
-        // Windows a read that times out can lose what arrives as it does.
+        // Windows a read that times out can lose what arrives as it does. The look can then still give an error that
+        // is not a time out, which `only_waited` knows.
         match reader
             .peek(&mut chunk[..1])
             .and_then(|_| reader.read(&mut chunk))
@@ -288,12 +298,16 @@ fn run(target: &str, attempt: Place, places: &Places, sink: &Sink, queue: Arc<Qu
     sink.opened();
     let ended = Arc::new(AtomicUsize::new(0));
     let (up, up_ended) = (sink.clone(), Arc::clone(&ended));
-    let writers = Arc::clone(places);
+    let (writers, waiting) = (Arc::clone(places), Arc::clone(&queue));
     thread::spawn(move || {
         let _places = writers;
-        upward(writer, &queue, &up, &up_ended);
+        upward(writer, &waiting, &up, &up_ended);
     });
     downward(&mut reader, sink, &ended);
+    // The host may have closed the channel, and the session drops it only at a later message: tell the writer now.
+    if sink.is_closed() {
+        queue.put(|w| w.closed = true);
+    }
 }
 
 impl Capability for TcpConnect {
@@ -439,6 +453,45 @@ mod tests {
         finished
             .recv_timeout(WRITE_TIMEOUT + Duration::from_secs(5))
             .expect("the writer gives up");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_look_that_lost_a_race_with_its_timeout_only_waited() {
+        // ERROR_IO_PENDING, which `peek` gives now and then when data arrives as its time runs out.
+        assert!(only_waited(&io::Error::from_raw_os_error(997)));
+        assert!(!only_waited(&ErrorKind::ConnectionReset.into()));
+    }
+
+    #[test]
+    fn a_channel_the_host_closes_lets_its_threads_go_by_itself() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = l.local_addr().unwrap().to_string();
+        for client_first in [true, false] {
+            let (out, mut page) = websocket();
+            let sink = Sink::new(1, out);
+            let tcp = TcpConnect::new(vec![target.clone()]);
+            // Held throughout, as the session holds it until a later message.
+            let mut channel = tcp.open(target.as_bytes(), sink).unwrap();
+            let (server, _) = l.accept().unwrap();
+            page.read_exact(&mut [0u8; 1]).expect("the channel opens");
+            if client_first {
+                channel.end().unwrap();
+                server.shutdown(Shutdown::Write).unwrap();
+            } else {
+                server.shutdown(Shutdown::Write).unwrap();
+                thread::sleep(LOOK * 3);
+                channel.end().unwrap();
+            }
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while tcp.connections() > 0 {
+                assert!(
+                    Instant::now() < deadline,
+                    "a thread is still there, client first: {client_first}"
+                );
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
     }
 
     #[test]

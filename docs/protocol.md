@@ -64,8 +64,9 @@ Bounds: 32 KiB per payload, 64 KiB per message, 16 channels per connection, 32 c
 **`tcp.connect` version 1.** The parameters are the target, octet for octet one of the grants. `Opened` follows the TCP
 connect; `Data` goes both ways. The target's end of stream is sent as `End`; the client's `End` shuts the socket's write
 side once what it sent is written; the host closes the channel when both have happened. A connection that breaks fails
-the channel (code io). When the client closes the channel, what it had sent is written to the socket first; what the
-target has not taken about 10 seconds later (20 when a write was already waiting) is given up. At most 64 connection
+the channel (code io). When the client closes the channel, what it had sent is written to the socket first. No write
+starts more than about 10 seconds after that, or 20 when one was already waiting, and the last may itself wait 10, so
+the rest is given up within about 30 seconds. At most 64 connection
 attempts are in progress at once, at most 64 connections of one session and 512 of all sessions are held at once, closed
 channels still finishing included; a further `Open` is refused (code limit).
 
