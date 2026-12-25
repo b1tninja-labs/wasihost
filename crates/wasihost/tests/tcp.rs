@@ -143,7 +143,7 @@ fn tcp_relay() {
         server.read_to_end(&mut heard).unwrap();
         heard
     });
-    let chunks: Vec<Vec<u8>> = (0..32).map(|i| vec![i; MAX_DATA]).collect();
+    let chunks: Vec<Vec<u8>> = (0..=255).map(|i| vec![i; MAX_DATA]).collect();
     let mut allowed = WINDOW as usize;
     for chunk in &chunks {
         while allowed < chunk.len() {
@@ -157,7 +157,7 @@ fn tcp_relay() {
     }
     c.send(&end);
     let heard = reading.join().unwrap();
-    assert_eq!(heard.len(), 32 * MAX_DATA);
+    assert_eq!(heard.len(), 256 * MAX_DATA);
     assert!(heard == chunks.concat(), "the octets changed on the way");
 
     // The target ends first: the client hears of it and can still send.

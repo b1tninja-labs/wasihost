@@ -383,6 +383,7 @@ impl Capability for TcpConnect {
 mod tests {
     use super::*;
     use crate::capability::Out;
+    use crate::proto::WINDOW;
     use std::net::TcpListener;
     use std::sync::mpsc;
 
@@ -551,6 +552,14 @@ mod tests {
         let (mut server, _) = l.accept().unwrap();
         let (out, mut page) = websocket();
         let sink = Sink::new(1, out);
+        // Credit is given on an open channel only. The `Opened` it sends is taken first.
+        sink.opened();
+        let opened = crate::proto::Message::Opened {
+            channel: 1,
+            credit: WINDOW,
+        };
+        let opened = crate::ws::frame(crate::ws::BINARY, &opened.encode().unwrap());
+        page.read_exact(&mut std::vec![0u8; opened.len()]).unwrap();
         let queue = Arc::new(Queue::default());
         let mut channel = Tcp {
             queue: Arc::clone(&queue),

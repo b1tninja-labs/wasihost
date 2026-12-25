@@ -36,3 +36,16 @@
   them, and a newer one ends the oldest. `PLAN.md` "Threats" says what a fast reconnecting process can still do.
 - Fixed (Windows): ending the client's direction of a `tcp.connect` channel could fail with "the connection failed":
   `shutdown` on a duplicate of a freshly connected socket now and then says it is not connected.
+- Fixed: dropping `Running` with a connection still pending no longer stalls for about 2 seconds on Windows.
+- Fixed: a failed connection drains unread input before closing, so the client gets the Close frame and its status.
+- Fixed: the body of a client Close frame is checked: one octet or a status that may not be sent fails with 1002, a
+  reason that is not UTF-8 with 1007. Added `ws::INVALID_DATA`.
+- Fixed: a `Request` with id 0 ends the connection, no frame follows the host's Close frame, and `Host::start` fails
+  when the grants do not fit in a `Welcome`.
+- Fixed: closing a `tcp.connect` channel with the target's data unread no longer resets the connection and loses what the
+  client had sent. The target's input is discarded until it ends or about 2 seconds pass.
+- Fixed: `fs.read` fails a listing of more than 10000 entries (code limit) instead of cutting it short.
+- Fixed: `wasihost-client` refuses `Credit` before `Opened`, a second `Opened` and a second `End`; `Sink::grant` does
+  nothing before the channel is opened.
+- Fixed: `wasihost.js` takes only messages of at most 65536 octets, leaves no timer running when `wh_start` stops it,
+  and `start()` also returns `close()`.

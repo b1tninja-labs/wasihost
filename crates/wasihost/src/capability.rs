@@ -238,7 +238,8 @@ impl Sink {
     pub fn grant(&self, n: usize) {
         let n = u32::try_from(n).unwrap_or(WINDOW);
         let mut f = self.flow();
-        if f.closed {
+        // Before `Opened` there is nothing to grant: the client holds the whole window and refuses a `Credit`.
+        if f.closed || !f.opened {
             return;
         }
         f.receive = f.receive.saturating_add(n).min(WINDOW);
@@ -341,5 +342,24 @@ mod tests {
         let mut received = Vec::new();
         client.read_to_end(&mut received).unwrap();
         assert_eq!(received, ws::frame(ws::CLOSE, &status));
+    }
+
+    #[test]
+    fn nothing_is_granted_before_the_channel_is_opened() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let out = Arc::new(Out::new(listener.accept().unwrap().0));
+        let sink = Sink::new(1, Arc::clone(&out));
+        sink.grant(5);
+        sink.opened();
+        out.shutdown();
+        let mut received = Vec::new();
+        client.read_to_end(&mut received).unwrap();
+        let opened = Message::Opened {
+            channel: 1,
+            credit: WINDOW,
+        };
+        let expected = ws::frame(ws::BINARY, &opened.encode().unwrap());
+        assert_eq!(received, expected);
     }
 }
