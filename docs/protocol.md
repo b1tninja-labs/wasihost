@@ -67,7 +67,9 @@ connect; `Data` goes both ways. The target's end of stream is sent as `End`; the
 side once what it sent is written; the host closes the channel when both have happened. A connection that breaks fails
 the channel (code io). When the client closes the channel, what it had sent is written to the socket first. No write
 starts more than about 10 seconds after that, or 20 when one was already waiting, and the last may itself wait 10, so
-the rest is given up within about 30 seconds. At most 64 connection
+the rest is given up within about 30 seconds. When all is written, the socket's write side is shut and what the target
+still sends is read and discarded until it ends too, for at most about 2 seconds, so that closing does not reset the
+connection and lose what was written; a target still sending after that is reset. At most 64 connection
 attempts are in progress at once, at most 64 connections of one session and 512 of all sessions are held at once, closed
 channels still finishing included; a further `Open` is refused (code limit).
 
@@ -75,7 +77,8 @@ The client library closes a channel on the host's `End` unless the application a
 (`keep_half_open`, or `end`), so an application that never heard of `End` sees the channel close as before.
 
 **`fs.read` version 1.** No parameters. The one grant is a display name, never the host's path. Paths are relative and
-`/`-separated; links are neither listed nor followed.
+`/`-separated; links are neither listed nor followed. A directory of more than 10000 entries, of any kind, is not
+listed: list answers with code limit rather than with a part of it.
 
 | Method | Payload | Answer |
 | --- | --- | --- |

@@ -4,7 +4,8 @@
 //! both ways under the credit rules. Each direction ends by itself: the target's end of stream becomes `End`, the
 //! client's `End` shuts the socket's write side, and the channel closes when both have happened. A connection that
 //! breaks fails its channel. When the client closes the channel, what it had sent is written to the socket first, for
-//! as long as the target takes it in reasonable time; before `Opened`, the connection attempt is abandoned.
+//! as long as the target takes it in reasonable time, and what the target still sends is thrown away for a short while,
+//! so that closing does not reset the connection; before `Opened`, the connection attempt is abandoned.
 //!
 //! Each connection has two threads, one for each direction, and both end once the channel is closed, whatever the
 //! target does.
@@ -83,6 +84,10 @@ impl TcpConnect {
 /// How long one write to the target may block, and how long in all what was sent before a close may take to be
 /// written after it, so that a closed channel is always let go.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long, after all was written, the target's own end is waited for while its input is thrown away. A socket closed
+/// with unread input is reset, and a reset loses what was written and not yet delivered.
+const DRAIN: Duration = Duration::from_secs(2);
 
 /// How long the reader waits for the target before it looks whether the channel is closed. Closing a channel cannot
 /// wake a read that is blocked: shutting down a clone of the socket does not, on Windows.
@@ -208,6 +213,7 @@ fn write(
 /// From the client to the socket, until the channel is dropped.
 fn upward(writer: &TcpStream, queue: &Queue, sink: &Sink, ended: &AtomicUsize) {
     let mut deadline = None;
+    let mut written = true;
     while let Some(up) = queue.take() {
         let done = match up {
             Up::Data(data) => data.chunks(MAX_DATA).try_for_each(|chunk| {
@@ -219,6 +225,7 @@ fn upward(writer: &TcpStream, queue: &Queue, sink: &Sink, ended: &AtomicUsize) {
         };
         if done.is_err() {
             sink.fail(failed());
+            written = false;
             break;
         }
         // The client's end was the second one: nothing more comes.
@@ -226,7 +233,30 @@ fn upward(writer: &TcpStream, queue: &Queue, sink: &Sink, ended: &AtomicUsize) {
             break;
         }
     }
+    if written {
+        drain(writer);
+    }
     let _ = writer.shutdown(Shutdown::Both);
+}
+
+/// Ends the write side, then reads and discards until the target ends too, the connection breaks or [`DRAIN`] passed.
+/// It looks before it reads, as [`downward`] does, and relies on the socket's read timeout.
+fn drain(mut socket: &TcpStream) {
+    // It may be shut already, by the client's `End`.
+    let _ = socket.shutdown(Shutdown::Write);
+    let deadline = Instant::now() + DRAIN;
+    let mut chunk = std::vec![0u8; 16 * 1024];
+    while Instant::now() < deadline {
+        match socket
+            .peek(&mut chunk[..1])
+            .and_then(|_| socket.read(&mut chunk))
+        {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::Interrupted || only_waited(&e) => {}
+            Err(_) => break,
+        }
+    }
 }
 
 /// Windows' `ERROR_IO_PENDING`, which a look now and then gives when data arrives as its time runs out.
@@ -453,6 +483,26 @@ mod tests {
         finished
             .recv_timeout(WRITE_TIMEOUT + Duration::from_secs(5))
             .expect("the writer gives up");
+    }
+
+    #[test]
+    fn a_closed_channel_gives_up_on_a_target_that_never_stops_sending() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = l.local_addr().unwrap().to_string();
+        let (out, mut page) = websocket();
+        let sink = Sink::new(1, out);
+        let tcp = TcpConnect::new(vec![target.clone()]);
+        let channel = tcp.open(target.as_bytes(), sink.clone()).unwrap();
+        let (mut server, _) = l.accept().unwrap();
+        page.read_exact(&mut [0u8; 1]).expect("the channel opens");
+        thread::spawn(move || while server.write_all(&[0; 1024]).is_ok() {});
+        sink.end();
+        drop(channel);
+        let deadline = Instant::now() + DRAIN + Duration::from_secs(3);
+        while tcp.connections() > 0 {
+            assert!(Instant::now() < deadline, "a thread is still there");
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]
