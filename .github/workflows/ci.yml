@@ -19,6 +19,13 @@ jobs:
       - run: cargo doc --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+  # Sockets and paths behave differently here: a duplicated socket, a timed out look and device names are Windows only.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test
   msrv:
     runs-on: ubuntu-latest
     steps:
