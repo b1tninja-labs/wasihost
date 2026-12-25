@@ -8,7 +8,8 @@
 //! | [`READ`] | `u64` offset, `u32` length, path | at most `MAX_DATA` octets; fewer at the end of the file |
 //! | [`STAT`] | path | `u8` kind (0 file, 1 directory), `u64` size |
 //!
-//! Links are neither listed nor followed.
+//! Links are neither listed nor followed. A directory of more than 10000 entries, of any kind, is not listed: the request
+//! fails with [`Code::Limit`].
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -24,7 +25,7 @@ pub const LIST: u16 = 1;
 pub const READ: u16 = 2;
 /// Method: the kind and size of one path.
 pub const STAT: u16 = 3;
-/// The most entries of a directory that are looked at.
+/// The most entries a directory may have and still be listed.
 const MAX_ENTRIES: usize = 10_000;
 
 /// The capability.
@@ -98,10 +99,11 @@ impl Share {
         let first = r.u32().map_err(|_| bad())? as usize;
         let path = self.resolve(r.rest())?;
         let mut entries = Vec::new();
-        for e in std::fs::read_dir(path)
-            .map_err(|_| failed())?
-            .take(MAX_ENTRIES)
-        {
+        for (seen, e) in std::fs::read_dir(path).map_err(|_| failed())?.enumerate() {
+            // Not cut short: the client could not tell.
+            if seen >= MAX_ENTRIES {
+                return Err(Fault::new(Code::Limit, "too many entries to list"));
+            }
             let e = e.map_err(|_| failed())?;
             let (Ok(name), Ok(meta)) = (e.file_name().into_string(), e.metadata()) else {
                 continue;
@@ -166,5 +168,35 @@ impl Channel for Share {
             STAT => self.stat(payload),
             _ => Err(Fault::new(Code::Unsupported, "no such method")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_listing_is_whole_or_fails() {
+        let dir = std::env::temp_dir().join(format!("wasihost-many-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for i in 0..MAX_ENTRIES {
+            File::create(dir.join(format!("{i:05}"))).unwrap();
+        }
+        let share = Share(dir.canonicalize().unwrap());
+        // The page that starts at the last entry, so that the answer says whether it is there.
+        let mut last = u32::try_from(MAX_ENTRIES - 1)
+            .unwrap()
+            .to_le_bytes()
+            .to_vec();
+        let whole = share
+            .list(&last)
+            .map(|p| (p[..4].to_vec(), p[p.len() - 5..].to_vec()));
+        File::create(dir.join("one-more")).unwrap();
+        last[..4].copy_from_slice(&0u32.to_le_bytes());
+        let cut = share.list(&last).map(|_| ()).map_err(|f| f.code);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(whole.unwrap(), (std::vec![0; 4], b"09999".to_vec()));
+        assert_eq!(cut, Err(Code::Limit));
     }
 }

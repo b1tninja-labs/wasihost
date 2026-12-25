@@ -11,6 +11,10 @@
 //   wh_random(len)             random octets are staged
 //   wh_tick(now_ms, unix_ms)   a monotonic clock and the time of day
 //   wh_closed()                the WebSocket is gone
+//
+// start() returns { call, close }. close() drops the connection: the module gets wh_closed() and the bridge stops.
+// The module has no export or import of its own to ask for that. A message from the host that is not a binary one of
+// at most 65536 octets stops the bridge before it reaches the module.
 "use strict";
 
 window.wasihost = {
@@ -68,16 +72,29 @@ window.wasihost = {
       }
     };
 
-    ws.onopen = () => {
-      call(() => x.wh_start());
-      timer = setInterval(() => call(() => {}), tick);
-    };
-    ws.onmessage = (e) => call(() => x.wh_receive(stage(new Uint8Array(e.data))));
-    ws.onclose = () => {
+    // Tells the module once that the WebSocket is gone, then stops.
+    let gone = false;
+    const drop = (why) => {
+      if (gone) return;
+      gone = true;
       call(() => x.wh_closed());
-      stop("the host connection closed");
+      stop(why);
     };
 
-    return { call };
+    ws.onopen = () => {
+      call(() => x.wh_start());
+      if (!dead) timer = setInterval(() => call(() => {}), tick);
+    };
+    ws.onmessage = (e) => {
+      // The protocol's bound on a message (MAX_MESSAGE in wasihost-proto), checked before anything is staged.
+      if (!(e.data instanceof ArrayBuffer) || e.data.byteLength > 65536) {
+        stop("the host sent a message that is not allowed");
+        return;
+      }
+      call(() => x.wh_receive(stage(new Uint8Array(e.data))));
+    };
+    ws.onclose = () => drop("the host connection closed");
+
+    return { call, close: () => drop("the page closed the connection") };
   },
 };

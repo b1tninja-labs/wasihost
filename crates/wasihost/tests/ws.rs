@@ -41,6 +41,9 @@ fn ws_handshake() {
         (good.replace("Upgrade: websocket", "Upgrade: h2c"), 400),
         (good.replace("keep-alive, Upgrade", "keep-alive"), 400),
         (good.replace(KEY, "c2hvcnQ="), 400),
+        // The right length, with an octet that is not base64, and without the two pad characters.
+        (good.replace(KEY, "dGhlIHNhbXBsZSBub25jZ!=="), 400),
+        (good.replace(KEY, "dGhlIHNhbXBsZSBub25jZQAA"), 400),
         (
             good.replace(&format!("Sec-WebSocket-Key: {KEY}\r\n"), ""),
             400,

@@ -3,7 +3,7 @@
 mod common;
 
 use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::net::{Shutdown, TcpListener};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -179,8 +179,10 @@ fn cap_streams() {
     let (echoing, _accepted) = echo();
     let echoing = echoing.to_string();
     let (dropped, _) = mpsc::channel();
+    let deaf = silent();
+    let targets = vec![flooding.clone(), echoing.clone(), deaf.clone()];
     let running = host()
-        .capability(TcpConnect::new(vec![flooding.clone(), echoing.clone()]))
+        .capability(TcpConnect::new(targets))
         .capability(Hoard(dropped))
         .start(0)
         .unwrap();
@@ -205,6 +207,44 @@ fn cap_streams() {
         credit: 100,
     });
     assert!(matches!(c.message(), Message::Data { channel: 1, data } if data.len() == 100));
+
+    // Nor does a target that never reads. Data goes to it until the credit stops coming back, so that the writer is
+    // stuck with more waiting behind it.
+    let mut c = Client::greeted(&running);
+    c.open(1, "tcp.connect", deaf.as_bytes());
+    c.stream
+        .set_read_timeout(Some(Duration::from_millis(500)))
+        .unwrap();
+    let (mut allowed, mut sent) = (WINDOW as usize, 0);
+    loop {
+        while allowed >= MAX_DATA {
+            c.send(&Message::Data {
+                channel: 1,
+                data: vec![0; MAX_DATA],
+            });
+            allowed -= MAX_DATA;
+            sent += MAX_DATA;
+            assert!(sent < 1024 * WINDOW as usize, "the target takes it all");
+        }
+        let Some((_, frame)) = c.frame() else {
+            break;
+        };
+        let Ok(Message::Credit { credit, .. }) = Message::decode(&frame) else {
+            panic!("only credit");
+        };
+        allowed += credit as usize;
+    }
+    // Well within the time a write to the target may block.
+    c.stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    assert!(matches!(
+        c.open(2, "tcp.connect", echoing.as_bytes()),
+        Message::Opened { channel: 2, .. }
+    ));
+    c.echoed(2, b"ping");
+    c.send_raw(&ws::client_frame(true, ws::PING, [1; 4], b"deaf"));
+    assert_eq!(c.frame(), Some((ws::PONG, b"deaf".to_vec())));
 
     // The other direction: a window of data is taken, one octet more ends the connection.
     let mut c = Client::greeted(&running);
@@ -262,8 +302,17 @@ fn cap_teardown() {
     });
     let (flooding, write_ended) = flood();
     let silent = silent();
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let ending = l.local_addr().unwrap().to_string();
+    let (tx, ending_read_ended) = mpsc::channel();
+    thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let _ = s.shutdown(Shutdown::Write);
+        let _ = tx.send(s.read_to_end(&mut Vec::new()).is_ok());
+    });
     let (dropped, channel_dropped) = mpsc::channel();
-    let tcp = TcpConnect::new(vec![flooding.clone(), reading.clone(), silent.clone()]);
+    let targets = [&flooding, &reading, &silent, &ending];
+    let tcp = TcpConnect::new(targets.map(Clone::clone).to_vec());
     let running = host()
         .capability(tcp.clone())
         .capability(Hoard(dropped))
@@ -290,14 +339,22 @@ fn cap_teardown() {
     c.send(&Message::Close { channel: 5 });
     c.send(&Message::End { channel: 6 });
     c.send(&Message::Close { channel: 6 });
+    // A target that ends its side first and then reads: the client hears the end and keeps the channel.
+    assert!(matches!(
+        c.open(7, "tcp.connect", ending.as_bytes()),
+        Message::Opened { channel: 7, .. }
+    ));
+    assert_eq!(c.message(), Message::End { channel: 7 });
     // The closed ones are let go while the connection lives.
-    eventually(|| tcp.connections() == 3, "the closed channels");
+    eventually(|| tcp.connections() == 4, "the closed channels");
     assert!(read_ended.try_recv().is_err() && channel_dropped.try_recv().is_err());
     // The client goes away without a word.
     drop(c);
     channel_dropped.recv_timeout(LONG).expect("the channel");
     read_ended.recv_timeout(LONG).expect("the reading target");
     write_ended.recv_timeout(LONG).expect("the writing target");
+    let ended = ending_read_ended.recv_timeout(LONG);
+    assert!(ended.expect("the target that ended first"));
     eventually(|| tcp.connections() == 0, "the silent target's channel");
 }
 

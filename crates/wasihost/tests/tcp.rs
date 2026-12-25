@@ -134,6 +134,32 @@ fn tcp_relay() {
     assert_eq!(c.message(), end);
     assert_eq!(c.message(), close);
 
+    // Many distinct messages to a target that is late to read, so that they wait for the writer: all of them arrive,
+    // in order.
+    let (_running, mut c, mut server) = relay();
+    let reading = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(300));
+        let mut heard = Vec::new();
+        server.read_to_end(&mut heard).unwrap();
+        heard
+    });
+    let chunks: Vec<Vec<u8>> = (0..32).map(|i| vec![i; MAX_DATA]).collect();
+    let mut allowed = WINDOW as usize;
+    for chunk in &chunks {
+        while allowed < chunk.len() {
+            let Message::Credit { credit, .. } = c.message() else {
+                panic!("only credit");
+            };
+            allowed += credit as usize;
+        }
+        allowed -= chunk.len();
+        c.send(&data(chunk));
+    }
+    c.send(&end);
+    let heard = reading.join().unwrap();
+    assert_eq!(heard.len(), 32 * MAX_DATA);
+    assert!(heard == chunks.concat(), "the octets changed on the way");
+
     // The target ends first: the client hears of it and can still send.
     let (_running, mut c, mut server) = relay();
     server.write_all(b"greeting").unwrap();
@@ -231,6 +257,42 @@ fn what_was_sent_before_a_close_still_arrives_and_the_socket_ends() {
     }
     c.send(&Message::Close { channel: 1 });
     assert_eq!(rx.recv_timeout(LONG).unwrap(), 4 * MAX_DATA);
+}
+
+#[test]
+fn a_close_with_unread_target_data_does_not_lose_what_was_sent() {
+    let (_running, mut c, server) = relay();
+    let mut reading = server.try_clone().unwrap();
+    // Far more than the window, so that the host holds some of it unread.
+    let mut sending = server;
+    thread::spawn(move || {
+        let _ = sending.write_all(&vec![7; 4 * WINDOW as usize]);
+    });
+    // The client takes a window and grants nothing back.
+    let mut got = 0;
+    while got < WINDOW as usize {
+        let Message::Data { data, .. } = c.message() else {
+            panic!("only data");
+        };
+        got += data.len();
+    }
+    for _ in 0..WINDOW as usize / MAX_DATA {
+        c.send(&data(&vec![1; MAX_DATA]));
+    }
+    c.send(&Message::Close { channel: 1 });
+    // The target gets to reading only later.
+    thread::sleep(Duration::from_millis(500));
+    let mut heard = Vec::new();
+    // What it had sent may come back as an error; what matters is what it could read.
+    let mut chunk = vec![0; MAX_DATA];
+    let ended = loop {
+        match reading.read(&mut chunk) {
+            Ok(0) => break Ok(()),
+            Ok(n) => heard.extend_from_slice(&chunk[..n]),
+            Err(e) => break Err(e.kind()),
+        }
+    };
+    assert_eq!((heard.len(), ended), (WINDOW as usize, Ok(())));
 }
 
 #[test]

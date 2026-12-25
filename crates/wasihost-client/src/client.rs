@@ -274,6 +274,9 @@ impl Client {
             }
             Message::Opened { credit, .. } => {
                 if let Some(c) = self.channels.get_mut(&channel) {
+                    if c.opened {
+                        return Err(Fatal("a channel opened twice"));
+                    }
                     c.send_credit = credit.min(WINDOW);
                     c.opened = true;
                 }
@@ -296,6 +299,9 @@ impl Client {
             }
             Message::Credit { credit, .. } => {
                 if let Some(c) = self.channels.get_mut(&channel) {
+                    if !c.opened {
+                        return Err(Fatal("credit before the channel opened"));
+                    }
                     c.send_credit = c.send_credit.saturating_add(credit).min(WINDOW);
                 }
                 self.pump(channel);
@@ -312,6 +318,9 @@ impl Client {
                 let Some(c) = self.channels.get_mut(&channel) else {
                     return Ok(None);
                 };
+                if c.end_received {
+                    return Err(Fatal("a second end from the host"));
+                }
                 c.end_received = true;
                 if c.half_open {
                     Some(Event::Ended(channel))
@@ -448,6 +457,38 @@ mod tests {
         assert_eq!(alloc::format!("{data:?}"), "Data(1, 6 octets)");
         let response = Event::Response(1, 2, b"secret".to_vec());
         assert_eq!(alloc::format!("{response:?}"), "Response(1, 2, 6 octets)");
+    }
+
+    #[test]
+    fn a_host_that_breaks_a_channels_order_is_fatal() {
+        let opened = |channel| Message::Opened {
+            channel,
+            credit: 10,
+        };
+        // Credit before Opened: nothing that was waiting goes out.
+        let mut c = welcomed();
+        let channel = c.open("t", 1, b"").unwrap();
+        c.send(channel, b"hello").unwrap();
+        sent(&mut c);
+        let credit = Message::Credit { channel, credit: 3 };
+        assert!(from_host(&mut c, &credit).is_err(), "credit before opened");
+        assert_eq!(sent(&mut c), []);
+        // A second Opened.
+        let mut c = welcomed();
+        let channel = c.open("t", 1, b"").unwrap();
+        from_host(&mut c, &opened(channel)).unwrap();
+        c.send(channel, &[0; 30]).unwrap();
+        sent(&mut c);
+        assert!(from_host(&mut c, &opened(channel)).is_err(), "opened twice");
+        assert_eq!(sent(&mut c), []);
+        // A second End, on a channel kept half open.
+        let mut c = welcomed();
+        let channel = c.open("t", 1, b"").unwrap();
+        c.keep_half_open(channel);
+        from_host(&mut c, &opened(channel)).unwrap();
+        let end = Message::End { channel };
+        assert_eq!(from_host(&mut c, &end), Ok(Some(Event::Ended(channel))));
+        assert!(from_host(&mut c, &end).is_err(), "a second end");
     }
 
     #[test]
