@@ -17,6 +17,10 @@ example is a test vector), 5.1 to 5.5 and 7.4.1; RFC 3174 4, 5 and 6.1 (SHA-1) a
 that header. The RFC errata tool failed that day, so the one verified erratum `rfc_read` reports on RFC 6455 1.3 was not
 read.
 
+For the close frame and the closing of the connection, read with `rfc_read` on 2026-12-25: RFC 6455 5.5.1, 7.1.1, 7.4.1,
+7.4.2 and 8.1. The IANA WebSocket close code registry is not imported there and was not read: 1012 to 1014 are accepted
+as part of the 1000 to 2999 range that 7.4.2 reserves for the protocol and its extensions.
+
 | Source | Label | Used for |
 |---|---|---|
 | <https://websockets.spec.whatwg.org/> | web-read | what a page can set in the handshake; credentials mode; `bufferedAmount` |

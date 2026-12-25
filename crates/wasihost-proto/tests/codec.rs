@@ -129,3 +129,15 @@ fn debug_shows_no_payload() {
     let reader = wasihost_proto::Reader::new(b"secret");
     assert_eq!(format!("{reader:?}"), "Reader(6 octets)");
 }
+
+/// 0 is what an `Error` about the channel or the connection carries, so no request may have it.
+#[test]
+fn a_request_has_an_identifier() {
+    let request = Message::Request {
+        channel: 1,
+        id: 0,
+        method: 1,
+        payload: vec![],
+    };
+    assert_eq!(Message::decode(&request.encode().unwrap()), Err(Malformed));
+}

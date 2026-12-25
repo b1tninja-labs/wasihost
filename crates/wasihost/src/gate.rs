@@ -202,6 +202,7 @@ mod tests {
             static_dir: None,
             files: Vec::new(),
             capabilities: Vec::new(),
+            welcome: Vec::new(),
         });
         let mut gate = Gate {
             shared: &shared,

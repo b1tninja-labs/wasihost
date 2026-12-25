@@ -30,8 +30,8 @@ octets of UTF-8; "rest" is everything that is left.
 | 11 | `Close` | both | empty |
 | 12 | `End` | both | empty |
 
-Decoding is strict: an unknown type, a short body, a trailing octet or a channel where none belongs is an error. A
-"rest" body carries no length of its own.
+Decoding is strict: an unknown type, a short body, a trailing octet, a channel where none belongs or a `Request` with
+id 0 is an error. A "rest" body carries no length of its own.
 
 Error codes: 1 protocol, 2 version, 3 unknown capability, 4 not granted, 5 bad request, 6 limit, 7 io, 8 not found,
 9 unsupported.
@@ -39,7 +39,7 @@ Error codes: 1 protocol, 2 version, 3 unknown capability, 4 not granted, 5 bad r
 ## Rules
 
 - **Hello and welcome.** The client sends its protocol version. The host answers with the version and the capabilities
-  it was started with: name, version, grants. A version the host does not speak ends the connection with a typed error.
+  it was started with: name, version, grants. A host whose offers do not fit in one `Welcome` does not start. A version the host does not speak ends the connection with a typed error.
 - **Channels.** The client opens a channel per use of a capability, naming it and its version. Identifiers are chosen
   by the client and only grow, so a late message for a closed channel is recognised and dropped without a handshake.
   A message for a channel never opened ends the connection.
@@ -53,7 +53,8 @@ Error codes: 1 protocol, 2 version, 3 unknown capability, 4 not granted, 5 bad r
   at most once, the client only after `Opened`. `Data` after it, a second one, or one before `Opened` ends the
   connection. A capability that has no streams fails the channel. `Close` still ends both directions at once.
 - **Requests.** `Request` carries an identifier and a method number; `Response` or `Error` answers with the same
-  identifier. `Cancel` gives one up.
+  identifier. The identifier is never 0, which in an `Error` means the channel or the connection; a `Request` with id 0
+  ends the connection. `Cancel` gives one up.
 - **Close and cancel.** `Close` ends a channel from either side. A `Close` before `Opened` cancels the open.
 - **Errors.** A code and fixed text that says nothing about the host.
 

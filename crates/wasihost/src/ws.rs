@@ -1,9 +1,9 @@
-//! The server side of the WebSocket base framing (RFC 6455 sections 5.1 to 5.5 and 7.4.1).
+//! The server side of the WebSocket base framing (RFC 6455 sections 5.1 to 5.5, 7.4 and 8.1).
 //!
 //! No extension is negotiated, so a reserved bit is an error. A client frame must be masked, a length must be in its
 //! shortest form, a control frame at most 125 octets and unfragmented. Only binary messages are taken, up to
 //! [`crate::proto::MAX_MESSAGE`] octets however they are fragmented; an oversized frame is refused from its header,
-//! before its payload is buffered.
+//! before its payload is buffered. A close frame's body is empty, or a status that may be sent and a UTF-8 reason.
 
 use crate::proto::MAX_MESSAGE;
 
@@ -13,6 +13,8 @@ pub const NORMAL: u16 = 1000;
 pub const PROTOCOL_ERROR: u16 = 1002;
 /// Close status 1003, a type of data that is not accepted.
 pub const UNSUPPORTED_DATA: u16 = 1003;
+/// Close status 1007, data that does not fit its type, such as a reason that is not UTF-8.
+pub const INVALID_DATA: u16 = 1007;
 /// Close status 1008, policy violation.
 pub const POLICY: u16 = 1008;
 /// Close status 1009, a message too big.
@@ -149,6 +151,24 @@ fn header(b: &[u8]) -> Result<Option<Header>, u16> {
     }))
 }
 
+/// What a close frame with this body amounts to.
+fn close(body: &[u8]) -> Result<Incoming, u16> {
+    let Some((status, reason)) = body.split_first_chunk() else {
+        return if body.is_empty() {
+            Ok(Incoming::Close)
+        } else {
+            Err(PROTOCOL_ERROR)
+        };
+    };
+    // Section 7.4: below 1000 is not used; 1004 is reserved; 1005, 1006 and 1015 are never sent; no range is given
+    // from 5000 on.
+    if !matches!(u16::from_be_bytes(*status), 1000..=1003 | 1007..=1014 | 1016..=4999) {
+        return Err(PROTOCOL_ERROR);
+    }
+    std::str::from_utf8(reason).map_err(|_| INVALID_DATA)?;
+    Ok(Incoming::Close)
+}
+
 impl Decoder {
     /// Takes in octets.
     pub fn push(&mut self, bytes: &[u8]) {
@@ -181,7 +201,7 @@ impl Decoder {
                 .collect();
             self.buffer.drain(..total);
             match h.opcode {
-                CLOSE => return Ok(Some(Incoming::Close)),
+                CLOSE => return close(&payload).map(Some),
                 PING => return Ok(Some(Incoming::Ping(payload))),
                 PONG => continue,
                 TEXT => return Err(UNSUPPORTED_DATA),

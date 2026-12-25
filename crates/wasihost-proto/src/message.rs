@@ -19,7 +19,8 @@
 //! | 11 | `Close` | both | empty |
 //! | 12 | `End` | both | empty |
 //!
-//! Decoding is strict: an unknown type, a short body, a trailing octet or a channel where none belongs is an error.
+//! Decoding is strict: an unknown type, a short body, a trailing octet, a channel where none belongs or a `Request`
+//! with id 0 is an error.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -533,7 +534,11 @@ impl Message {
             },
             7 => Self::Request {
                 channel,
-                id: r.u32()?,
+                // 0 is what an `Error` about no request carries.
+                id: match r.u32()? {
+                    0 => return Err(Malformed),
+                    id => id,
+                },
                 method: r.u16()?,
                 payload: payload(&mut r)?,
             },

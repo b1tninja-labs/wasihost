@@ -7,7 +7,8 @@ use std::net::{IpAddr, Ipv4Addr, TcpStream};
 use std::time::Duration;
 
 use common::{Client, Dir, LONG, host, http, upgrade_request};
-use wasihost::{MAX_CONNECTIONS, MAX_PENDING, Running, ws};
+use wasihost::proto::Code;
+use wasihost::{Capability, Channel, Fault, MAX_CONNECTIONS, MAX_PENDING, Running, Sink, ws};
 
 fn get(running: &Running, path: &str, host: &str, extra: &str) -> (u16, String) {
     let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n{extra}\r\n");
@@ -162,4 +163,36 @@ fn the_page_is_served_with_its_policy_and_nothing_above_it() {
     assert_eq!(status, 200);
     assert!(glue.contains("window.wasihost = {"));
     assert_eq!(get(&running, &format!("/{t}/../secret"), &here, "").0, 404);
+}
+
+/// A capability that only has grants to list.
+struct Grants(Vec<String>);
+
+impl Capability for Grants {
+    fn name(&self) -> &'static str {
+        "test.grants"
+    }
+    fn version(&self) -> u16 {
+        1
+    }
+    fn grants(&self) -> Vec<String> {
+        self.0.clone()
+    }
+    fn open(&self, _: &[u8], _: Sink) -> Result<Box<dyn Channel>, Fault> {
+        Err(Fault::new(Code::Unsupported, "nothing to open"))
+    }
+}
+
+#[test]
+fn a_welcome_that_cannot_be_sent_fails_at_start() {
+    // More grants than the count holds, and more octets than a message.
+    for grants in [vec![String::new(); 256], vec!["a".repeat(40_000); 2]] {
+        let refused = host().capability(Grants(grants)).start(0);
+        assert_eq!(refused.unwrap_err().kind(), ErrorKind::InvalidInput);
+    }
+    let running = host()
+        .capability(Grants(vec![String::new(); 255]))
+        .start(0)
+        .unwrap();
+    Client::greeted(&running);
 }

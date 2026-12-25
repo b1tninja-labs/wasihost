@@ -310,6 +310,11 @@ fn decide(shared: &Shared, admitted: &Admitted) -> Decision {
 /// Sends a reply that ends the connection.
 fn answer(stream: &mut TcpStream, port: u16, reply: &Reply) {
     let _ = send(stream, port, reply);
+    drain(stream);
+}
+
+/// Ends the sending side and takes what still arrives, for a short while.
+pub(crate) fn drain(stream: &mut TcpStream) {
     let _ = stream.shutdown(Shutdown::Write);
     // So that unread input does not turn the close into a reset that loses the reply. The bound is on the whole, so
     // that a client that keeps sending does not keep the thread.

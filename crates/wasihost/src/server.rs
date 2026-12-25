@@ -9,6 +9,7 @@ use std::thread::{self, JoinHandle};
 
 use crate::capability::Capability;
 use crate::gate;
+use crate::proto::{Message, Offer, VERSION};
 
 /// The most admitted connections served at once, pages and sockets together: those whose request showed the run's token.
 pub const MAX_CONNECTIONS: usize = 32;
@@ -32,6 +33,8 @@ pub(crate) struct Shared {
     pub(crate) static_dir: Option<PathBuf>,
     pub(crate) files: Vec<File>,
     pub(crate) capabilities: Vec<Box<dyn Capability>>,
+    /// The encoded `Welcome`, made by [`Host::start`].
+    pub(crate) welcome: Vec<u8>,
 }
 
 /// A host being set up. Nothing is granted but what is added here.
@@ -65,6 +68,7 @@ impl Host {
                 static_dir: None,
                 files: Vec::new(),
                 capabilities: Vec::new(),
+                welcome: Vec::new(),
             },
         }
     }
@@ -97,15 +101,42 @@ impl Host {
     /// Listens on `127.0.0.1:port` (0 for any free port) and serves on threads of its own.
     ///
     /// # Errors
-    /// The listener's.
+    /// The listener's, or [`io::ErrorKind::InvalidInput`] when what the capabilities offer does not fit in a `Welcome`:
+    /// more than 255 capabilities or grants of one, or a message over [`crate::proto::MAX_MESSAGE`] octets.
     pub fn start(mut self, port: u16) -> io::Result<Running> {
+        let offers = self
+            .shared
+            .capabilities
+            .iter()
+            .map(|c| Offer {
+                name: c.name().into(),
+                version: c.version(),
+                grants: c.grants(),
+            })
+            .collect();
+        self.shared.welcome = Message::Welcome {
+            version: VERSION,
+            offers,
+        }
+        .encode()
+        .map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the capabilities and grants do not fit in a welcome",
+            )
+        })?;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         let addr = listener.local_addr()?;
         self.shared.port = addr.port();
         let shared = Arc::new(self.shared);
         let stop = Arc::new(AtomicBool::new(false));
+        let listener = Arc::new(listener);
         let accept = {
-            let (shared, stop) = (Arc::clone(&shared), Arc::clone(&stop));
+            let (listener, shared, stop) = (
+                Arc::clone(&listener),
+                Arc::clone(&shared),
+                Arc::clone(&stop),
+            );
             thread::spawn(move || gate::run(&listener, &shared, &stop))
         };
         Ok(Running {
@@ -113,6 +144,7 @@ impl Host {
             shared,
             stop,
             accept: Some(accept),
+            _listener: listener,
         })
     }
 }
@@ -124,6 +156,8 @@ pub struct Running {
     shared: Arc<Shared>,
     stop: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
+    /// Held so that the port stays open until the wake-up connect in `drop` has reached it.
+    _listener: Arc<TcpListener>,
 }
 
 impl std::fmt::Debug for Running {
@@ -169,5 +203,21 @@ impl Drop for Running {
                 let _ = t.join();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Dropping wakes the accept thread with a connection. Were the listener the thread's alone, a thread that saw
+    /// `stop` while polling would close it first, and on Windows a connect to a closed port takes seconds to fail.
+    #[test]
+    fn the_listener_outlives_the_accept_thread() {
+        let mut running = Host::new([0; 16]).start(0).unwrap();
+        running.stop.store(true, Ordering::SeqCst);
+        let _wake = TcpStream::connect(running.addr).unwrap();
+        running.accept.take().unwrap().join().unwrap();
+        TcpStream::connect(running.addr).expect("the listener was closed with the thread");
     }
 }

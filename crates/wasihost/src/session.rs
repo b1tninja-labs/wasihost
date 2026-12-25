@@ -6,9 +6,9 @@ use std::net::TcpStream;
 use std::sync::Arc;
 
 use crate::capability::{Channel, Fault, Out, Sink};
-use crate::proto::{Code, MAX_CHANNELS, Message, Offer, VERSION};
+use crate::proto::{Code, MAX_CHANNELS, Message, VERSION};
 use crate::server::Shared;
-use crate::ws;
+use crate::{http, ws};
 
 struct Open {
     channel: Box<dyn Channel>,
@@ -117,19 +117,7 @@ impl Session<'_> {
             return Err(Fault::new(Code::Version, "protocol version not spoken"));
         }
         self.greeted = true;
-        self.out.message(&Message::Welcome {
-            version: VERSION,
-            offers: self
-                .shared
-                .capabilities
-                .iter()
-                .map(|c| Offer {
-                    name: c.name().into(),
-                    version: c.version(),
-                    grants: c.grants(),
-                })
-                .collect(),
-        });
+        self.out.frame(ws::BINARY, &self.shared.welcome);
         Ok(())
     }
 
@@ -253,5 +241,7 @@ pub(crate) fn run(mut stream: TcpStream, early: &[u8], shared: &Shared) {
         open.sink.end();
     }
     session.out.frame(ws::CLOSE, &status.to_be_bytes());
+    // Closing with input unread would reset the connection, and the peer could lose the status.
+    http::drain(&mut stream);
     session.out.shutdown();
 }

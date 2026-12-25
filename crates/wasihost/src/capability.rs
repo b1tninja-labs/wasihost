@@ -84,7 +84,8 @@ pub trait Channel: Send {
 
 /// The WebSocket's sending side, shared by the channels.
 pub(crate) struct Out {
-    stream: Mutex<TcpStream>,
+    /// The stream, and whether the close frame went out on it.
+    stream: Mutex<(TcpStream, bool)>,
     /// The session's `tcp.connect` connections whose threads are still there, for their bound.
     connections: Arc<AtomicUsize>,
 }
@@ -92,14 +93,20 @@ pub(crate) struct Out {
 impl Out {
     pub(crate) fn new(stream: TcpStream) -> Self {
         Self {
-            stream: Mutex::new(stream),
+            stream: Mutex::new((stream, false)),
             connections: Arc::default(),
         }
     }
 
     pub(crate) fn frame(&self, opcode: u8, payload: &[u8]) {
         let bytes = ws::frame(opcode, payload);
-        let mut s = self.stream.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut sender = self.stream.lock().unwrap_or_else(PoisonError::into_inner);
+        let (s, closed) = &mut *sender;
+        // Nothing follows a close frame (RFC 6455 section 5.5.1), whichever thread has something left to say.
+        if *closed {
+            return;
+        }
+        *closed = opcode == ws::CLOSE;
         if s.write_all(&bytes).is_err() {
             // A peer that does not read ends the connection; the reading thread sees it.
             let _ = s.shutdown(Shutdown::Both);
@@ -114,7 +121,7 @@ impl Out {
 
     pub(crate) fn shutdown(&self) {
         let s = self.stream.lock().unwrap_or_else(PoisonError::into_inner);
-        let _ = s.shutdown(Shutdown::Both);
+        let _ = s.0.shutdown(Shutdown::Both);
     }
 }
 
@@ -307,5 +314,32 @@ impl Sink {
             }
             _ => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+    use std::net::{Ipv4Addr, TcpListener};
+
+    use super::*;
+
+    /// RFC 6455 section 5.5.1. A channel's thread may be between its own check and the write when the session closes.
+    #[test]
+    fn nothing_follows_a_close_frame() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let out = Out::new(listener.accept().unwrap().0);
+        let status = ws::NORMAL.to_be_bytes();
+        out.frame(ws::CLOSE, &status);
+        out.message(&Message::Data {
+            channel: 1,
+            data: std::vec![1],
+        });
+        out.frame(ws::PONG, b"late");
+        out.shutdown();
+        let mut received = Vec::new();
+        client.read_to_end(&mut received).unwrap();
+        assert_eq!(received, ws::frame(ws::CLOSE, &status));
     }
 }

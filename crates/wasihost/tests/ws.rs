@@ -250,3 +250,44 @@ fn arbitrary_octets_never_panic_the_decoder() {
         }
     }
 }
+
+#[test]
+fn a_client_that_is_still_sending_gets_the_close_status() {
+    let running = host().start(0).unwrap();
+    // A message refused from its header, and a refused frame with more behind it.
+    let mut text = masked(true, TEXT, b"x");
+    text.extend(vec![0; 100_000]);
+    for (bytes, status) in [
+        (masked(true, ws::BINARY, &vec![0; 70_000]), ws::TOO_BIG),
+        (text, ws::UNSUPPORTED_DATA),
+    ] {
+        let mut c = Client::greeted(&running);
+        // The host may refuse before the last octet is written.
+        let _ = c.stream.write_all(&bytes);
+        assert_eq!(c.closed_with(), status);
+        assert_eq!(c.stream.read(&mut [0u8; 16]).ok(), Some(0));
+    }
+}
+
+#[test]
+fn a_close_frame_body_is_checked() {
+    let close = |body: &[u8]| one(&masked(true, ws::CLOSE, body));
+    let coded = |code: u16, reason: &[u8]| [&code.to_be_bytes()[..], reason].concat();
+    // No body, or a status that may be sent (RFC 6455 section 7.4) and a UTF-8 reason.
+    assert_eq!(close(b""), Ok(Some(Incoming::Close)));
+    for code in [1000, 1001, 1003, 1007, 1011, 2999, 3000, 4999] {
+        let body = coded(code, "bye \u{e9}".as_bytes());
+        assert_eq!(close(&body), Ok(Some(Incoming::Close)), "{code}");
+    }
+    // Half a status, one not used or reserved, and a reason that is not UTF-8 (section 8.1).
+    assert_eq!(close(&[3]), Err(ws::PROTOCOL_ERROR));
+    for code in [0, 999, 1004, 1005, 1006, 1015, 5000, u16::MAX] {
+        assert_eq!(close(&coded(code, b"")), Err(ws::PROTOCOL_ERROR), "{code}");
+    }
+    assert_eq!(close(&coded(1000, &[0xFF, 0xFE])), Err(1007));
+
+    let running = host().start(0).unwrap();
+    let mut c = Client::greeted(&running);
+    c.send_raw(&masked(true, ws::CLOSE, &coded(1005, b"")));
+    assert_eq!(c.closed_with(), ws::PROTOCOL_ERROR);
+}
