@@ -49,3 +49,5 @@
   nothing before the channel is opened.
 - Fixed: `wasihost.js` takes only messages of at most 65536 octets, leaves no timer running when `wh_start` stops it,
   and `start()` also returns `close()`.
+- `wasihost-proto` is now the module `wasihost_client::proto`. `wasihost::proto` and `wasihost_client::proto` are
+  unchanged; `wasihost` depends on `wasihost-client`.

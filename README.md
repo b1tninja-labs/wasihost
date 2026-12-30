@@ -12,9 +12,8 @@ crates.io.
 
 | Crate | What it holds |
 |---|---|
-| `crates/wasihost-proto` | the protocol, `no_std` + `alloc`, no I/O ([docs/protocol.md](docs/protocol.md)) |
 | `crates/wasihost` | the loopback host, `std`: HTTP, WebSocket, static files, the `Capability` trait, the capabilities, the page glue `js/wasihost.js` |
-| `crates/wasihost-client` | the client state machine the app bolts on, `no_std` + `alloc` |
+| `crates/wasihost-client` | the client state machine the app bolts on, and the protocol ([docs/protocol.md](docs/protocol.md)) in its `proto` module, `no_std` + `alloc`, no I/O |
 
 ## Using it
 
@@ -87,6 +86,6 @@ to use that instead) and [docs/sources.md](docs/sources.md).
     cargo clippy --all-targets -- -D warnings
     cargo test
     cargo doc --no-deps
-    cargo build -p wasihost-proto -p wasihost-client --target wasm32-unknown-unknown
+    cargo build -p wasihost-client --target wasm32-unknown-unknown
 
 Minimum supported Rust version: 1.85 (`docs/msrv.md`). Licence: Apache-2.0. Contributing: `CONTRIBUTING.md`.

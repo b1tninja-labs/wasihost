@@ -6,7 +6,7 @@ version = 4
 name = "wasihost"
 version = "0.1.0"
 dependencies = [
- "wasihost-proto",
+ "wasihost-client",
 ]
 
 [[package]]
@@ -14,13 +14,8 @@ name = "wasihost-client"
 version = "0.1.0"
 dependencies = [
  "wasihost",
- "wasihost-proto",
 ]
 
 [[package]]
 name = "wasihost-p1-guest"
-version = "0.1.0"
-
-[[package]]
-name = "wasihost-proto"
 version = "0.1.0"

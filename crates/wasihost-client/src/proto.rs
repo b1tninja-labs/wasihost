@@ -1,8 +1,5 @@
 //! The protocol between a `wasihost` host and the page that uses it: message types, their encoding and the limits.
-//! No I/O belongs in this crate.
-#![no_std]
-
-extern crate alloc;
+//! `docs/protocol.md` describes it. No I/O belongs in this module.
 
 mod message;
 

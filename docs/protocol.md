@@ -1,6 +1,6 @@
 # Wire format, protocol version 1
 
-The project's own protocol, not a standard. The code is `crates/wasihost-proto`; where this page and that crate differ,
+The project's own protocol, not a standard. The code is `crates/wasihost-client/src/proto`; where this page and that module differ,
 the crate is what runs.
 
 ## Reaching it

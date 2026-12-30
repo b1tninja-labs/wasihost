@@ -8,7 +8,7 @@ description = "wasihost: the native loopback host that grants capabilities"
 publish = false # stays until ROADMAP.md D1 (the name) is decided
 
 [dependencies]
-wasihost-proto = { version = "0.1.0", path = "../wasihost-proto" }
+wasihost-client = { version = "0.1.0", path = "../wasihost-client" }
 
 [lints]
 workspace = true

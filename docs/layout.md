@@ -1,14 +1,13 @@
 # Crate layout
 
 A Cargo workspace. The root `Cargo.toml` holds shared package metadata and the lint table; each member lives in
-`crates/<name>/` and inherits both with `workspace = true`. `wasihost` and `wasihost-client` depend on `wasihost-proto`
-and re-export it as `proto`; the client's tests also depend on the host.
+`crates/<name>/` and inherits both with `workspace = true`. The protocol is the module `proto` of
+`wasihost-client`; `wasihost` depends on that crate and re-exports the module, and the client's tests depend on the host.
 
 | Crate | std | Depends on | Holds |
 |---|---|---|---|
-| `wasihost-proto` | `no_std` + `alloc` | nothing | message types, encode and decode, capability names and versions, limits |
-| `wasihost` | `std` | `wasihost-proto` | listener, HTTP upgrade, WebSocket server side, admission, grants, capability handlers, the page glue; no binary yet |
-| `wasihost-client` | `no_std` + `alloc` | `wasihost-proto` | a sans-I/O client state machine; the page owns the WebSocket |
+| `wasihost` | `std` | `wasihost-client` | listener, HTTP upgrade, WebSocket server side, admission, grants, capability handlers, the page glue; no binary yet |
+| `wasihost-client` | `no_std` + `alloc` | nothing | `proto` (message types, encode and decode, capability names and versions, limits) and a sans-I/O client state machine; the page owns the WebSocket |
 | `wasihost-p1-guest` | `std` | nothing | the `wasm32-wasip1` program of the preview1 proof; it knows nothing of this project |
 
 - Library code lives under `src/`; keep `lib.rs` to module declarations and re-exports.

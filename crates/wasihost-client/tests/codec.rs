@@ -1,6 +1,6 @@
 //! The wire format: round trips and hostile input.
 
-use wasihost_proto::{Code, MAX_DATA, MAX_MESSAGE, Malformed, Message, Offer};
+use wasihost_client::proto::{Code, MAX_DATA, MAX_MESSAGE, Malformed, Message, Offer};
 
 fn all() -> Vec<Message> {
     vec![
@@ -126,7 +126,7 @@ fn debug_shows_no_payload() {
         data: b"secret".to_vec(),
     };
     assert_eq!(format!("{m:?}"), "Data(1, 6 octets)");
-    let reader = wasihost_proto::Reader::new(b"secret");
+    let reader = wasihost_client::proto::Reader::new(b"secret");
     assert_eq!(format!("{reader:?}"), "Reader(6 octets)");
 }
 
