@@ -18,7 +18,7 @@ Run these from this directory; all must pass before a change is done.
     cargo clippy --all-targets -- -D warnings
     cargo test
     cargo doc --no-deps          # with RUSTDOCFLAGS=-D warnings
-    cargo build -p wasihost-proto -p wasihost-client --target wasm32-unknown-unknown
+    cargo build -p wasihost-client --target wasm32-unknown-unknown
 
 On a memory-tight machine add `-j1` and set `RUSTC_WRAPPER` empty.
 
@@ -31,7 +31,7 @@ On a memory-tight machine add `-j1` and set `RUSTC_WRAPPER` empty.
 4. **No secret in a log, an error message or `Debug` output:** the run token, credentials and relayed payload.
 5. **The matrix and the code agree.** `ROADMAP.md` rows are `Status | Obligation | Anchor | Test`. A row is `[ok]` only
    when the named test exists and would fail if the behaviour regressed. Open rows have `#[ignore]` stubs; fill them in,
-   never delete them. `crates/wasihost-proto/tests/roadmap_rows.rs` checks this.
+   never delete them. `crates/wasihost-client/tests/roadmap_rows.rs` checks this.
 6. **No section number or normative wording from memory.** RFCs through the `rfc_*` tools of `primarysource`; browser
    and W3C pages are read and recorded in `docs/sources.md` with the date. What was not read is marked unverified.
 7. **No third-party dependency** (portfolio rule). Sibling first-party crates only, with the reason in the commit message.

@@ -86,7 +86,7 @@ window.wasihost = {
       if (!dead) timer = setInterval(() => call(() => {}), tick);
     };
     ws.onmessage = (e) => {
-      // The protocol's bound on a message (MAX_MESSAGE in wasihost-proto), checked before anything is staged.
+      // The protocol's bound on a message (MAX_MESSAGE in wasihost_client::proto), checked before anything is staged.
       if (!(e.data instanceof ArrayBuffer) || e.data.byteLength > 65536) {
         stop("the host sent a message that is not allowed");
         return;
